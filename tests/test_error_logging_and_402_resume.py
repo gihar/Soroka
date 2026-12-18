@@ -63,8 +63,11 @@ def test_logging_error_text_with_braces_does_not_raise():
     from loguru import logger
 
     # Так падало: kwarg → message.format() → KeyError("'error'").
-    with pytest.raises(KeyError):
+    # В новых версиях loguru ошибка форматирования обёрнута в ValueError.
+    with pytest.raises((KeyError, ValueError)) as caught:
         logger.error(f"Ошибка: {RAW_402}", exc_info=True)
+    original = caught.value.__cause__ or caught.value.__context__ or caught.value
+    assert isinstance(original, KeyError) and original.args == ("'error'",)
 
     # Так правильно: traceback есть, форматирования нет.
     logger.opt(exception=False).error(f"Ошибка: {RAW_402}")
