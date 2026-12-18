@@ -12,9 +12,9 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 from loguru import logger
 
 from src.exceptions.file import FileError, FileSizeError, FileTypeError
-from src.exceptions.template import TemplateNotFoundError
 from src.handlers.record_state import register_new_record
-from src.services import FileService, ProcessingService, TemplateService
+from src.services import FileService, ProcessingService, TemplateService, UserService
+from src.services.participants_service import participants_service
 from src.services.url_service import URLService
 from src.utils.telegram_safe import safe_answer, safe_edit_text
 from src.utils.url_detection import contains_url, extract_url
@@ -33,6 +33,23 @@ def _menu_button_texts() -> list[str]:
         "Помощь", "Обратная связь",
         ADMIN_MENU_BUTTON,
     ]
+
+
+async def _record_menu(user_id: int, template_service: TemplateService):
+    """Показываем, какие настройки применит быстрая обработка."""
+    try:
+        user = await UserService().get_user_by_telegram_id(user_id)
+        count = 0
+        name = None
+        if user and user.saved_participants:
+            count = len(participants_service.participants_from_json(user.saved_participants))
+        if user and user.default_template_id:
+            template = await template_service.get_template_by_id(user.default_template_id)
+            name = template.name
+        return QuickActionsUI.create_record_actions_menu(name, count)
+    except Exception as e:
+        logger.warning(f"Не удалось показать сохранённые настройки: {e}")
+        return QuickActionsUI.create_record_actions_menu()
 
 
 def setup_message_handlers(file_service: FileService, template_service: TemplateService,
@@ -101,7 +118,7 @@ def setup_message_handlers(file_service: FileService, template_service: Template
             logger.info(f"Файл сохранен в состояние: file_id={file_obj.file_id}, file_name={file_name}")
 
             # Меню действий с записью — единая точка правды для файла и ссылки
-            text, keyboard = QuickActionsUI.create_record_actions_menu()
+            text, keyboard = await _record_menu(message.from_user.id, template_service)
             await safe_answer(message, text, reply_markup=keyboard, parse_mode="HTML")
             
         except Exception as e:
@@ -133,17 +150,14 @@ def setup_message_handlers(file_service: FileService, template_service: Template
             if not _contains_url(text):
                 await safe_answer(
                     message,
-                    "Отправьте файл (аудио или видео) или ссылку на Google Drive/Яндекс.Диск/Synology Drive для обработки.\n\n"
-                    "Поддерживаемые форматы:\n"
-                    "Аудио: MP3, WAV, M4A, OGG\n"
-                    "Видео: MP4, AVI, MOV, MKV"
+                    "Пришлите аудио, видео или ссылку на запись. Форматы и ограничения — /help."
                 )
                 return
             
             # Извлекаем URL из сообщения
             url = _extract_url(text)
             if not url:
-                await safe_answer(message, "❌ Не удалось найти корректную ссылку в сообщении.")
+                await safe_answer(message, "Не нашёл ссылку на запись. Пришлите ссылку целиком или отправьте файл.")
                 return
             
             # Обрабатываем URL (template_service не нужен на этом этапе)
@@ -239,7 +253,6 @@ async def _show_template_selection_step2(message: Message, template_service: Tem
             logger.info(f"[DEBUG] Используем user_id={user_id} (message.chat.id) вместо message.from_user.id={message.from_user.id}")
 
         # Проверяем, есть ли у пользователя шаблон по умолчанию
-        from src.services import UserService
         user_service = UserService()
         default_template_id = await user_service.get_user_default_template_id(user_id)
         logger.info(f"[DEBUG] get_user_default_template_id вернул: {default_template_id} для пользователя {user_id}")
@@ -252,56 +265,28 @@ async def _show_template_selection_step2(message: Message, template_service: Tem
         # Создаем клавиатуру с новым меню выбора
         keyboard_buttons = []
         
-        # Кнопка 1: Умный выбор (всегда показывать первой)
         keyboard_buttons.append([InlineKeyboardButton(
-            text="Протокол: Умный выбор шаблона",
-            callback_data="quick_smart_select"
+            text="Подобрать автоматически", callback_data="quick_smart_select"
         )])
-
-        # Кнопка 2: Сохранённый шаблон (если есть)
-        if default_template_id is not None:
-            default_id = default_template_id
-            button_text = None
+        if default_template_id:
             try:
-                if default_id == 0:
-                    button_text = "Протокол: Умный выбор (по умолчанию)"
-                else:
-                    try:
-                        default_template = await template_service.get_template_by_id(default_id)
-                        button_text = f"По шаблону: {default_template.name}"
-                    except TemplateNotFoundError:
-                        button_text = f"По шаблону (ID {default_id})"
-                
-                if button_text:
+                template = await template_service.get_template_by_id(default_template_id)
+                if template:
                     keyboard_buttons.append([InlineKeyboardButton(
-                        text=button_text,
-                        callback_data="use_saved_default"
+                        text=f"Использовать «{template.name}»", callback_data="use_saved_default"
                     )])
             except Exception as e:
                 logger.warning(f"Не удалось получить шаблон по умолчанию: {e}")
-        
-        # Кнопка 4: Выбрать шаблон (для разового использования)
+
         keyboard_buttons.append([InlineKeyboardButton(
-            text="Выбрать шаблон",
-            callback_data="select_template_once"
+            text="Выбрать вручную", callback_data="select_template_once"
         )])
-        
         keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
-        
-        # Формируем текст сообщения
         message_text = ""
-        
-        # Если передано количество участников, добавляем подтверждение
         if participants_count is not None:
-            message_text = f"✅ Список участников сохранен ({participants_count} чел.)\n\n"
-        
-        message_text += (
-            "<b>Выберите способ создания протокола:</b>\n\n"
-            "<b>Умный выбор</b> - ИИ автоматически подберёт подходящий шаблон\n"
-            "<b>По шаблону</b> - использовать сохранённый шаблон\n"
-            "<b>Выбрать шаблон</b> - выбрать шаблон для текущей обработки"
-        )
-        
+            message_text = f"Участников в этой встрече: {participants_count}.\n\n"
+        message_text += "<b>Как выбрать шаблон для этой встречи?</b>"
+
         await safe_answer(message,
             message_text,
             reply_markup=keyboard,
@@ -345,11 +330,11 @@ async def _process_url(message: Message, url: str, state: FSMContext, template_s
             if not url_service.is_supported_url(url):
                 await safe_edit_text(
                     status_message,
-                    "❌ Данный тип ссылки не поддерживается.\n\n"
-                    "Поддерживаются только:\n"
+                    "Не могу скачать запись по этой ссылке.\n"
+                    "Пришлите файл или ссылку на один из сервисов:\n"
                     "• Google Drive (drive.google.com)\n"
                     "• Яндекс.Диск (disk.yandex.ru, yadi.sk)\n"
-                    "• Synology Drive (публичная ссылка вида https://<хост>/d/s/...)"
+                    "• Synology Drive (публичная ссылка с /d/s/)"
                 )
                 return
             
@@ -391,7 +376,7 @@ async def _process_url(message: Message, url: str, state: FSMContext, template_s
                 )
 
                 # Меню действий с записью — то же, что и для файла (единая точка правды)
-                text, keyboard = QuickActionsUI.create_record_actions_menu()
+                text, keyboard = await _record_menu(message.from_user.id, template_service)
                 await safe_answer(message, text, reply_markup=keyboard, parse_mode="HTML")
                 
             except FileSizeError:

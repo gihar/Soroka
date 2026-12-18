@@ -114,15 +114,15 @@ def _labels(keyboard) -> list[str]:
 
 
 def test_card_action_buttons_do_not_use_error_cross():
-    """«Оставить без имени» и «Пропустить сопоставление» — без ❌ (он для ошибок)."""
+    """«Оставить без имени» и «Продолжить без имён» — без ❌ (он для ошибок)."""
     main = _labels(_card_keyboard())
     sub = _labels(_card_keyboard(current_editing_speaker="SPEAKER_2"))
 
-    skip = next(t for t in main if "ропустить" in t)
+    skip = next(t for t in main if "без имён" in t)
     keep = next(t for t in sub if "ставить без имени" in t)
     assert "❌" not in skip
     assert "❌" not in keep
-    assert skip.strip().startswith("⏭")  # ⏭ для «пропустить» разрешён
+    assert skip == "Продолжить без имён"
 
 
 def test_card_buttons_carry_only_lexicon_glyphs():
@@ -146,7 +146,7 @@ def test_skip_confirm_keyboard_has_no_pencil():
     from src.ux.speaker_mapping_ui import create_skip_confirm_keyboard
 
     labels = _labels(create_skip_confirm_keyboard(user_id=42))
-    naming = next(t for t in labels if "азвать" in t)
+    naming = next(t for t in labels if "к именам" in t)
     assert "✏" not in naming
 
 
@@ -173,6 +173,7 @@ def test_main_view_card_has_intro_line():
     rendered = card.to_plain()
     assert "кто есть кто" in rendered
     assert "номеров спикеров" in rendered
+    assert "Если вы не ответите" in rendered
 
 
 def test_subview_card_has_no_intro_line():
@@ -333,15 +334,14 @@ def test_output_format_labels_unified():
     assert "В файл pdf" not in src
 
 
-def test_single_feedback_slogan_everywhere():
-    """Слоган фидбека один и без восклицания: «Помогите сделать бота лучше»."""
+def test_feedback_intro_describes_available_actions():
     from src.ux.feedback_system import FeedbackUI
 
     prompt = FeedbackUI.feedback_intro_text()
-    assert "Помогите сделать бота лучше" in prompt
+    assert "оценить" in prompt and "предложить" in prompt and "ошибке" in prompt
     assert "!" not in prompt
     for rel in ("handlers/command_handlers.py", "ux/quick_actions.py"):
-        assert "Помогите нам" not in _source(rel), rel
+        assert "feedback_intro_text()" in _source(rel)
 
 
 # ---------------------------------------------------------------------------

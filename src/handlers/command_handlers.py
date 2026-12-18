@@ -5,14 +5,14 @@
 from aiogram import Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import Message
 from loguru import logger
 
 from src.services.template_service import TemplateService
 from src.services.user_service import UserService
 from src.utils.telegram_safe import safe_answer
-from src.utils.template_sort import category_label
 from src.ux.html_text import esc
+from src.ux.keyboards import template_catalog
 
 
 def setup_command_handlers(user_service: UserService, template_service: TemplateService, 
@@ -104,49 +104,8 @@ def setup_command_handlers(user_service: UserService, template_service: Template
         try:
             templates = await template_service.get_all_templates()
             
-            if not templates:
-                await message.answer("Шаблоны не найдены.")
-                return
-            
-            # Группируем шаблоны по категориям
-            from collections import defaultdict
-            categories = defaultdict(list)
-            for template in templates:
-                category = template.category or 'general'
-                categories[category].append(template)
-
-            keyboard_buttons = []
-
-            # Добавляем категории
-            for category, cat_templates in sorted(categories.items()):
-                keyboard_buttons.append([InlineKeyboardButton(
-                    text=f"{category_label(category)} ({len(cat_templates)})",
-                    callback_data=f"view_template_category_{category}"
-                )])
-
-            # Добавляем кнопку "Все шаблоны"
-            keyboard_buttons.append([InlineKeyboardButton(
-                text=category_label("all"),
-                callback_data="view_template_category_all"
-            )])
-            
-            # Добавляем кнопку создания шаблона
-            keyboard_buttons.append([InlineKeyboardButton(
-                text="Добавить шаблон",
-                callback_data="add_template"
-            )])
-
-            # Справка: как устроены шаблоны (переменные, {% if %}, пример)
-            keyboard_buttons.append([InlineKeyboardButton(
-                text="Как устроены шаблоны",
-                callback_data="templates_help"
-            )])
-
-            keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
-
-            await safe_answer(message,
-                f"<b>Доступные шаблоны:</b> {len(templates)}\n\n"
-                "Выберите категорию для просмотра:",
+            text, keyboard = template_catalog(templates)
+            await safe_answer(message, text,
                 reply_markup=keyboard,
                 parse_mode="HTML"
             )
@@ -172,8 +131,8 @@ def setup_command_handlers(user_service: UserService, template_service: Template
             had_dialog = await state.get_state() is not None
             await state.set_state(None)
             await message.answer(
-                "Отменено." if had_dialog
-                else "Сейчас нечего отменять — пришлите запись, когда будете готовы."
+                "Ввод отменён." if had_dialog
+                else "Сейчас нет открытого ввода. Если запись в очереди, нажмите «Убрать из очереди» под ней."
             )
         except Exception as e:
             logger.error(f"Ошибка в cancel_handler: {e}")

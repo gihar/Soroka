@@ -16,8 +16,9 @@ from loguru import logger
 
 from src.services import TemplateService
 from src.utils.telegram_safe import safe_answer
-from src.utils.template_sort import sort_templates_by_name
 from src.ux.admin_views import ACCESS_DENIED
+from src.ux.html_text import esc
+from src.ux.keyboards import template_catalog
 
 # Единый источник подписи входа в меню админа: кнопка главного меню, фильтр
 # текст-хендлера и зеркало в message_handlers ссылаются сюда, чтобы подпись не
@@ -58,17 +59,23 @@ class QuickActionsUI:
         )
     
     @staticmethod
-    def create_record_actions_menu() -> tuple[str, InlineKeyboardMarkup]:
+    def create_record_actions_menu(template_name: Optional[str] = None, count: Optional[int] = None) -> tuple[str, InlineKeyboardMarkup]:
         """Меню действий с записью: единый текст и клавиатура.
 
         Единая точка правды для обеих точек приёма записи — файла
         (media_handler) и ссылки (_process_url). Возвращает текст «Файл
         получен» и клавиатуру с кнопками быстрой обработки и настройки.
         """
+        if count is None:
+            summary = "использую сохранённые настройки. Если шаблон не задан, подберу его по записи."
+        else:
+            template = f"шаблон «{esc(template_name)}»" if template_name else "подберу шаблон по записи"
+            people = f"участников в сохранённом списке — {count}" if count else "без списка участников"
+            summary = f"{template}, {people}."
         text = (
             "<b>Файл получен</b>\n\n"
-            "<b>Быстрая обработка</b> — умный шаблон и сохранённые настройки\n"
-            "<b>Настроить</b> — выбрать участников и шаблон"
+            f"<b>Быстрая обработка</b> — {summary}\n"
+            "<b>Настроить</b> — выбрать участников и шаблон для этой встречи."
         )
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(
@@ -211,29 +218,8 @@ def setup_quick_actions_handlers() -> Router:
             template_service = TemplateService()
             templates = await template_service.get_all_templates()
 
-            if not templates:
-                await message.answer("Шаблоны не найдены.")
-                return
-            
-            templates = sort_templates_by_name(templates)
-
-            keyboard_buttons = [
-                [InlineKeyboardButton(
-                    text=t.name,
-                    callback_data=f"view_template_{t.id}"
-                )] for t in templates
-            ]
-
-            # Добавляем кнопку создания шаблона
-            keyboard_buttons.append([InlineKeyboardButton(
-                text="Добавить шаблон",
-                callback_data="add_template"
-            )])
-
-            keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
-
-            await safe_answer(message,
-                f"<b>Доступные шаблоны ({len(templates)}):</b>",
+            text, keyboard = template_catalog(templates)
+            await safe_answer(message, text,
                 reply_markup=keyboard,
                 parse_mode="HTML"
             )

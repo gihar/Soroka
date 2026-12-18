@@ -67,16 +67,16 @@ def setup_settings_callbacks(user_service: UserService, template_service: Templa
         try:
             if callback.data.endswith('messages'):
                 mode = 'messages'
-                mode_text = "В сообщение"
+                mode_text = "сообщениями в чат"
             elif callback.data.endswith('pdf'):
                 mode = 'pdf'
-                mode_text = "В файл PDF"
+                mode_text = "в PDF"
             elif callback.data.endswith('docx'):
                 mode = 'docx'
-                mode_text = "В файл Word"
+                mode_text = "в Word"
             else:
                 mode = 'file'
-                mode_text = "В файл Markdown"
+                mode_text = "в Markdown"
 
             await user_service.update_user_protocol_output_preference(callback.from_user.id, mode)
 
@@ -85,7 +85,7 @@ def setup_settings_callbacks(user_service: UserService, template_service: Templa
             ])
 
             await safe_edit_text(callback.message,
-                f"✅ Режим вывода протокола изменён на: {mode_text}",
+                f"Следующие протоколы пришлю {mode_text}.",
                 reply_markup=keyboard
             )
             await callback.answer()
@@ -122,8 +122,8 @@ def setup_settings_callbacks(user_service: UserService, template_service: Templa
                 "<b>Сопоставление спикеров</b>\n\n"
                 "Перед генерацией протокола бот показывает карточку и предлагает "
                 "назвать голоса из записи.\n"
-                "• Спрашивать — в протоколе будут имена участников\n"
-                "• Не спрашивать — протокол придёт быстрее, голоса останутся "
+                "• Спрашивать — можно указать имена участников\n"
+                "• Не спрашивать — голоса обозначу номерами "
                 "«Участник 1», «Участник 2»",
                 reply_markup=keyboard,
                 parse_mode="HTML"
@@ -147,9 +147,9 @@ def setup_settings_callbacks(user_service: UserService, template_service: Templa
             ])
 
             await safe_edit_text(callback.message,
-                "✅ Имена спикеров: спрашиваю перед протоколом"
+                "Перед подготовкой протокола предложу указать имена."
                 if enabled else
-                "✅ Имена спикеров: не спрашиваю, протокол придёт сразу",
+                "Больше не буду спрашивать, кто говорит.",
                 reply_markup=keyboard
             )
             await callback.answer()
@@ -170,34 +170,44 @@ def setup_settings_callbacks(user_service: UserService, template_service: Templa
         try:
             user_id = callback.from_user.id
             done = []
+            failed = []
 
             try:
-                await user_service.update_user_protocol_output_preference(
-                    user_id, 'messages'
-                )
+                updated = await user_service.update_user_protocol_output_preference(user_id, "messages")
+                if not updated or updated.protocol_output_mode != "messages":
+                    raise RuntimeError("Формат протокола не изменился")
                 done.append("• Вывод протокола — сообщениями в чат")
             except Exception as e:
+                failed.append("формат протокола")
                 logger.warning(f"Сброс: режим вывода не сброшен: {e}")
 
             try:
                 from src.database import user_repo
 
-                await user_repo.reset_default_template(user_id)
+                if not await user_repo.reset_default_template(user_id):
+                    raise RuntimeError("Пользователь не найден")
                 done.append("• Шаблон по умолчанию — снова автоподбор")
             except Exception as e:
+                failed.append("шаблон по умолчанию")
                 logger.warning(f"Сброс: шаблон по умолчанию не сброшен: {e}")
 
             try:
-                await user_service.update_speaker_mapping_preference(user_id, None)
-                done.append("• Сопоставление спикеров — как в настройках бота")
+                updated = await user_service.update_speaker_mapping_preference(user_id, None)
+                if not updated or updated.speaker_mapping_enabled is not None:
+                    raise RuntimeError("Настройка имён не сброшена")
+                done.append("• Запрос имён — по общим настройкам бота")
             except Exception as e:
+                failed.append("настройку имён")
                 logger.warning(f"Сброс: настройка сопоставления не сброшена: {e}")
 
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
                 [BACK_TO_SETTINGS]
             ])
 
-            if done:
+            if done and failed:
+                text = ("<b>Настройки сброшены частично</b>\n\n" + "\n".join(done)
+                        + "\n\nНе удалось сбросить " + ", ".join(failed) + ". Попробуйте ещё раз.")
+            elif done:
                 text = "<b>Настройки сброшены</b>\n\n" + "\n".join(done)
             else:
                 text = (
@@ -226,7 +236,7 @@ def setup_settings_callbacks(user_service: UserService, template_service: Templa
             user_stats = await history_repo.get_user_stats(callback.from_user.id)
             system_stats = monitoring_middleware.get_stats()
 
-            if user_stats:
+            if user_stats and user_stats.get("total_files"):
                 total_files = user_stats.get('total_files', 0)
                 active_days = user_stats.get('active_days', 0)
                 favorite_templates = user_stats.get('favorite_templates', [])
@@ -257,7 +267,7 @@ def setup_settings_callbacks(user_service: UserService, template_service: Templa
                         name = p['llm_provider'].title() if p['llm_provider'] else '?'
                         stats_text += f"• {esc(name)}: {p['count']} раз\n"
             else:
-                stats_text = "<b>Статистика</b>\n\nОбработано файлов: 0\nОтправьте файл для обработки!\n"
+                stats_text = "<b>Статистика</b>\n\nПока нет готовых протоколов. Пришлите запись встречи.\n"
 
             # System stats only for admins
             from src.utils.admin_utils import is_admin

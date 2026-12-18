@@ -49,7 +49,7 @@ def _callback(data="x"):
         data=data,
         from_user=SimpleNamespace(id=42),
         message=SimpleNamespace(
-            chat=SimpleNamespace(id=42), answer=AsyncMock(),
+            message_id=7, chat=SimpleNamespace(id=42), answer=AsyncMock(),
         ),
         answer=AsyncMock(),
     )
@@ -86,8 +86,8 @@ async def test_reset_clears_every_setting_it_claims(monkeypatch):
     )
 
     user_service = SimpleNamespace(
-        update_user_protocol_output_preference=AsyncMock(),
-        update_speaker_mapping_preference=AsyncMock(),
+        update_user_protocol_output_preference=AsyncMock(return_value=SimpleNamespace(protocol_output_mode="messages")),
+        update_speaker_mapping_preference=AsyncMock(return_value=SimpleNamespace(speaker_mapping_enabled=None)),
     )
     await _reset_handler(user_service)(_callback("settings_reset"))
 
@@ -111,12 +111,13 @@ async def test_reset_reports_only_what_happened(monkeypatch):
     )
 
     user_service = SimpleNamespace(
-        update_user_protocol_output_preference=AsyncMock(),
-        update_speaker_mapping_preference=AsyncMock(),
+        update_user_protocol_output_preference=AsyncMock(return_value=SimpleNamespace(protocol_output_mode="messages")),
+        update_speaker_mapping_preference=AsyncMock(return_value=SimpleNamespace(speaker_mapping_enabled=None)),
     )
     await _reset_handler(user_service)(_callback("settings_reset"))
 
-    assert "Шаблон по умолчанию" not in captured["text"]
+    assert "частично" in captured["text"]
+    assert "Не удалось сбросить шаблон по умолчанию" in captured["text"]
 
 
 @pytest.mark.asyncio
@@ -208,8 +209,8 @@ async def test_rating_is_followed_by_a_question(monkeypatch):
 @pytest.mark.asyncio
 async def test_comment_reaches_the_collector(monkeypatch):
     collected = []
-    collector = SimpleNamespace(add_feedback=collected.append)
-    state = FakeState(data={"feedback_type": "bug_report", "feedback_rating": None})
+    collector = SimpleNamespace(add_feedback=AsyncMock(side_effect=collected.append))
+    state = FakeState(state=fs.FeedbackInput.waiting_for_comment, data={"feedback_prompt_id": 7, "feedback_type": "bug_report", "feedback_rating": None})
     message = SimpleNamespace(
         text="Кнопка PDF ничего не делает",
         from_user=SimpleNamespace(id=42),
@@ -225,8 +226,8 @@ async def test_comment_reaches_the_collector(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_comment_closes_the_dialog(monkeypatch):
-    collector = SimpleNamespace(add_feedback=lambda entry: None)
-    state = FakeState(data={"feedback_type": "suggestion"})
+    collector = SimpleNamespace(add_feedback=AsyncMock())
+    state = FakeState(state=fs.FeedbackInput.waiting_for_comment, data={"feedback_prompt_id": 7, "feedback_type": "suggestion"})
     message = SimpleNamespace(
         text="Добавьте экспорт в Notion",
         from_user=SimpleNamespace(id=42), answer=AsyncMock(),
@@ -241,8 +242,8 @@ async def test_comment_closes_the_dialog(monkeypatch):
 @pytest.mark.asyncio
 async def test_rating_is_kept_together_with_the_comment():
     collected = []
-    collector = SimpleNamespace(add_feedback=collected.append)
-    state = FakeState(data={"feedback_type": "protocol_quality", "feedback_rating": 4})
+    collector = SimpleNamespace(add_feedback=AsyncMock(side_effect=collected.append))
+    state = FakeState(state=fs.FeedbackInput.waiting_for_comment, data={"feedback_prompt_id": 7, "feedback_type": "protocol_quality", "feedback_rating": 4})
     message = SimpleNamespace(
         text="Секция решений отличная, задачи теряются",
         from_user=SimpleNamespace(id=42), answer=AsyncMock(),
@@ -260,8 +261,8 @@ async def test_skipping_the_comment_still_saves_the_rating(monkeypatch):
 
     monkeypatch.setattr(fs, "safe_edit_text", fake_edit)
     collected = []
-    collector = SimpleNamespace(add_feedback=collected.append)
-    state = FakeState(data={"feedback_type": "protocol_quality", "feedback_rating": 5})
+    collector = SimpleNamespace(add_feedback=AsyncMock(side_effect=collected.append))
+    state = FakeState(state=fs.FeedbackInput.waiting_for_comment, data={"feedback_prompt_id": 7, "feedback_type": "protocol_quality", "feedback_rating": 5})
 
     await _fb_handler("skip_feedback_comment", collector)(
         _callback("feedback_comment_skip"), state
@@ -392,3 +393,37 @@ async def test_migration_runs_once(tmp_path):
         user_id=1, rating=None, feedback_type="suggestion", comment="идея",
     )
     assert len(await FeedbackRepository(db).get_all_feedback()) == 1
+
+@pytest.mark.parametrize("kind", ["bug_report", "suggestion"])
+async def test_cancel_text_feedback_does_not_save_empty_entry(monkeypatch, kind):
+    edit = AsyncMock()
+    monkeypatch.setattr(fs, "safe_edit_text", edit)
+    collector = AsyncMock()
+    router = fs.setup_feedback_handlers(collector)
+    state = FakeState()
+    await router.callback_query.trigger(_callback(f"feedback_type_{kind}"), state=state)
+    button = edit.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.text == "Отмена"
+    await router.callback_query.trigger(_callback(button.callback_data), state=state)
+    assert edit.await_args.args[1] == "Отзыв не отправлен."
+    assert await state.get_state() is None
+    collector.add_feedback.assert_not_awaited()
+
+
+async def test_rating_retries_failed_write_and_rejects_repeated_click(monkeypatch):
+    monkeypatch.setattr(fs, "safe_edit_text", AsyncMock())
+    save = AsyncMock(side_effect=[RuntimeError("db"), None])
+    monkeypatch.setattr(fs.feedback_repo, "save_feedback", save)
+    collector = fs.FeedbackCollector()
+    router = fs.setup_feedback_handlers(collector)
+    state = FakeState()
+    await router.callback_query.trigger(_callback("feedback_rating_protocol_quality_4"), state=state)
+    click = _callback("feedback_comment_skip")
+    await router.callback_query.trigger(click, state=state)
+    assert await state.get_state() == fs.FeedbackInput.waiting_for_comment
+    assert not collector.feedback_storage
+    await router.callback_query.trigger(click, state=state)
+    await router.callback_query.trigger(click, state=state)
+    assert save.await_count == 2
+    assert [entry.rating for entry in collector.feedback_storage] == [4]
+    assert await state.get_state() is None

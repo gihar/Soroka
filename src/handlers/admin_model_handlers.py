@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from loguru import logger
 
 from src.llm.protocol_generator import is_access_not_purchased_error
@@ -240,7 +240,7 @@ def setup_admin_model_handlers() -> Router:
             )
         except Exception as e:
             logger.error(f"Ошибка в add_model_handler: {e}")
-            await message.answer(f"❌ Ошибка при добавлении модели: {e}")
+            await message.answer("Не удалось добавить модель. Проверьте параметры и повторите /add_model.")
 
     @router.message(Command("check_model"))
     async def check_model_handler(message: Message):
@@ -278,7 +278,7 @@ def setup_admin_model_handlers() -> Router:
             await safe_answer(message, text, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в models_handler: {e}")
-            await message.answer(f"❌ Ошибка при получении списка моделей: {e}")
+            await message.answer("Не удалось получить список моделей. Повторите /models.")
 
     @router.callback_query(F.data.startswith("admin_model_toggle_"))
     async def admin_model_toggle_callback(callback: CallbackQuery):
@@ -308,7 +308,7 @@ def setup_admin_model_handlers() -> Router:
             await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в admin_model_toggle_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка: {e}")
+            await safe_edit_text(callback.message, "Не удалось изменить состояние модели. Проверьте список в /models.")
 
     @router.callback_query(F.data.startswith("admin_model_access_"))
     async def admin_model_access_callback(callback: CallbackQuery):
@@ -333,7 +333,7 @@ def setup_admin_model_handlers() -> Router:
             await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в admin_model_access_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка: {e}")
+            await safe_edit_text(callback.message, "Не удалось изменить доступ к модели. Проверьте список в /models.")
 
     @router.callback_query(F.data.startswith("admin_model_reserve_"))
     async def admin_model_reserve_callback(callback: CallbackQuery):
@@ -374,9 +374,32 @@ def setup_admin_model_handlers() -> Router:
             await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в admin_model_reserve_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка: {e}")
+            await safe_edit_text(callback.message, "Не удалось изменить резервную модель. Проверьте список в /models.")
 
     @router.callback_query(F.data.startswith("admin_model_delete_"))
+    async def ask_model_delete(callback: CallbackQuery):
+        if await _refuse_non_admin(callback):
+            return
+        await callback.answer()
+        key = callback.data.removeprefix("admin_model_delete_")
+        try:
+            preset = await _preset_or_complaint(callback, key)
+            if not preset:
+                return
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="Удалить модель", callback_data=f"confirm_delete_ai_{key}")],
+                [InlineKeyboardButton(text="Отмена", callback_data="admin_models_list")],
+            ])
+            await safe_edit_text(
+                callback.message,
+                f"Удалить модель «{esc(preset.get('name') or key)}» из списка бота?",
+                reply_markup=keyboard, parse_mode="HTML",
+            )
+        except Exception:
+            logger.exception("Не удалось открыть подтверждение удаления модели")
+            await safe_edit_text(callback.message, "Не удалось открыть модель. Попробуйте снова в /models.")
+
+    @router.callback_query(F.data.startswith("confirm_delete_ai_"))
     async def admin_model_delete_callback(callback: CallbackQuery):
         """Удалить модель и вернуться к списку."""
         if await _refuse_non_admin(callback):
@@ -387,7 +410,7 @@ def setup_admin_model_handlers() -> Router:
             from src.exceptions.configuration import ActivePresetDeletionError
 
             await callback.answer()
-            key = callback.data.replace("admin_model_delete_", "", 1)
+            key = callback.data.removeprefix("confirm_delete_ai_")
 
             try:
                 deleted = await model_preset_repo.delete(key)
@@ -405,7 +428,7 @@ def setup_admin_model_handlers() -> Router:
             await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в admin_model_delete_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка: {e}")
+            await safe_edit_text(callback.message, "Не удалось завершить удаление модели. Проверьте список в /models.")
 
     @router.callback_query(F.data == "admin_models_sync")
     async def admin_models_sync_callback(callback: CallbackQuery):
@@ -425,7 +448,7 @@ def setup_admin_model_handlers() -> Router:
             await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в admin_models_sync_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка синхронизации: {e}")
+            await safe_edit_text(callback.message, "Не удалось синхронизировать модели. Проверьте журнал и повторите через /models.")
 
     @router.callback_query(F.data == "admin_models_list")
     async def admin_models_list_callback(callback: CallbackQuery):
@@ -442,7 +465,7 @@ def setup_admin_model_handlers() -> Router:
             await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в admin_models_list_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка: {e}")
+            await safe_edit_text(callback.message, "Не удалось загрузить список моделей. Проверьте список в /models.")
 
     # Ловушка на префикс — последней: она перехватывает всё, что не разобрали
     # уточнения выше (`admin_model_toggle_` и прочие).
@@ -463,6 +486,6 @@ def setup_admin_model_handlers() -> Router:
             await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в admin_model_detail_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка: {e}")
+            await safe_edit_text(callback.message, "Не удалось открыть модель. Проверьте список в /models.")
 
     return router

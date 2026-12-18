@@ -63,10 +63,12 @@ def test_progress_tracker_uses_the_shared_formatter():
     assert "format_duration" in _source("ux", "progress_tracker.py")
 
 
-def test_queue_tracker_uses_the_shared_formatter():
-    source = _source("ux", "queue_tracker.py")
-    assert "format_duration" in source
-    assert 'f"~{hours}ч {minutes}мин"' not in source
+def test_queue_tracker_does_not_predict_wait_from_a_fixed_rate():
+    from src.ux.queue_tracker import QueuePositionTracker
+
+    text = QueuePositionTracker(object(), 1, "t-1")._format_queue_message(12, 14)
+    assert "Впереди: 12 задач" in text
+    assert "мин" not in text
 
 
 def test_message_builder_uses_the_shared_formatter():
@@ -150,7 +152,7 @@ def test_cancel_task_button_still_says_what_it_cancels():
 
     tracker = QueuePositionTracker(object(), 1, "t-1")
     label = tracker.create_cancel_button().inline_keyboard[0][0].text
-    assert "задач" in label.lower()
+    assert label == "Убрать из очереди"
 
 
 def test_no_untranslated_jargon_in_template_descriptions():

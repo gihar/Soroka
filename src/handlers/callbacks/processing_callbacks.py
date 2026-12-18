@@ -151,7 +151,7 @@ async def _cancel_task_callback(callback: CallbackQuery, state: FSMContext):
         else:
             # Задача не найдена или уже обрабатывается
             await callback.answer(
-                "Задача уже начала обрабатываться и не может быть отменена",
+                "Записи уже нет в очереди. Начавшуюся обработку остановить нельзя.",
                 show_alert=True
             )
 

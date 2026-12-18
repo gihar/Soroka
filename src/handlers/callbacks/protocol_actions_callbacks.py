@@ -23,7 +23,7 @@ from src.ux.protocol_actions_callback_data import ProtoModelGo, ProtoModels
 from .helpers import _safe_callback_answer
 
 # Перегенерация без сохранённой транскрипции невозможна: генерировать не из чего.
-NO_TRANSCRIPTION = "Расшифровка не сохранена — перегенерация недоступна."
+NO_TRANSCRIPTION = "Расшифровка не сохранена — для новой версии пришлите запись ещё раз."
 
 
 def _history_id_from(data: str) -> int:
@@ -98,8 +98,7 @@ async def _announce_regeneration(callback: CallbackQuery, preset) -> None:
     model_name = preset.get("name") or preset.get("model") or "выбранная модель"
     await safe_edit_text(
         callback.message,
-        f"⏳ Генерирую протокол моделью «{esc(model_name)}» — "
-        "обычно это занимает меньше минуты.",
+        f"Готовлю новую версию с помощью модели «{esc(model_name)}».",
         parse_mode="HTML",
     )
     await _safe_callback_answer(callback)
@@ -200,8 +199,7 @@ def setup_protocol_actions_callbacks(user_service, template_service) -> Router:
             template_name = template_name_of(template, default="выбранный шаблон")
             await safe_edit_text(
                 callback.message,
-                f"⏳ Генерирую протокол по шаблону «{template_name}» — "
-                "обычно это занимает меньше минуты.",
+                f"Готовлю новую версию по шаблону «{template_name}».",
             )
             await _safe_callback_answer(callback)
 
@@ -219,19 +217,19 @@ def setup_protocol_actions_callbacks(user_service, template_service) -> Router:
             if not ok:
                 await safe_edit_text(
                     callback.message,
-                    "❌ Не удалось перегенерировать протокол. "
+                    "❌ Не удалось создать новую версию протокол. "
                     "Отправьте запись ещё раз.",
                 )
         except Exception as e:
             logger.error(f"Ошибка в protocol_regen_go_callback: {e}")
-            await _safe_callback_answer(callback, "❌ Не удалось перегенерировать")
+            await _safe_callback_answer(callback, "❌ Не удалось создать новую версию")
 
     # Точное совпадение регистрируем раньше общего startswith("proto_regen_").
     @router.callback_query(F.data == "proto_regen_cancel")
     async def protocol_regen_cancel_callback(callback: CallbackQuery):
         """Отмена выбора шаблона: убираем пикер, сообщаем об отмене."""
         try:
-            await safe_edit_text(callback.message, "Перегенерация отменена.")
+            await safe_edit_text(callback.message, "Создание новой версии отменено.")
         except Exception as e:
             logger.error(f"Ошибка в protocol_regen_cancel_callback: {e}")
         await _safe_callback_answer(callback)
@@ -276,7 +274,7 @@ def setup_protocol_actions_callbacks(user_service, template_service) -> Router:
             )
             await safe_edit_text(
                 callback.message,
-                "<b>Какой моделью перегенерировать протокол?</b>\n\n"
+                "<b>Какую модель использовать для новой версии?</b>\n\n"
                 "Шаблон и расшифровка останутся прежними — сравнить можно "
                 "бок о бок.\nАктивная модель бота не изменится.",
                 reply_markup=keyboard,
@@ -330,12 +328,12 @@ def setup_protocol_actions_callbacks(user_service, template_service) -> Router:
             if not ok:
                 await safe_edit_text(
                     callback.message,
-                    "❌ Не удалось перегенерировать протокол. "
+                    "❌ Не удалось создать новую версию протокол. "
                     "Отправьте запись ещё раз.",
                 )
         except Exception as e:
             logger.error(f"Ошибка в protocol_model_go_callback: {e}")
-            await _safe_callback_answer(callback, "❌ Не удалось перегенерировать")
+            await _safe_callback_answer(callback, "❌ Не удалось создать новую версию")
 
     @router.callback_query(F.data.startswith("proto_regen_"))
     async def protocol_regen_callback(callback: CallbackQuery):
@@ -358,7 +356,7 @@ def setup_protocol_actions_callbacks(user_service, template_service) -> Router:
                 cancel_callback="proto_regen_cancel",
             )
             await callback.message.answer(
-                "Каким шаблоном перегенерировать протокол?",
+                "Выберите шаблон для новой версии протокола. Использую прежнюю расшифровку.",
                 reply_markup=keyboard,
             )
             await _safe_callback_answer(callback)

@@ -80,6 +80,7 @@ async def test_feedback_skip_renders_bold_not_literal_stars():
     )
     callback = MagicMock()
     callback.message = MagicMock()
+    callback.answer = AsyncMock()
     callback.data = "feedback_skip_protocol_quality"
     import src.utils.telegram_safe as ts
     orig = ts.safe_edit_text
@@ -91,6 +92,7 @@ async def test_feedback_skip_renders_bold_not_literal_stars():
 
     assert captured["parse_mode"] == "HTML"
     assert "**" not in captured["text"]
+    callback.answer.assert_awaited_once()
     assert "<b>Оценка пропущена</b>" in captured["text"]
 
 

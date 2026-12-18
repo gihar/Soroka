@@ -8,7 +8,7 @@ class FeedbackRepository:
     def __init__(self, database):
         self._db = database
 
-    async def save_feedback(self, user_id: int, rating: int, feedback_type: str,
+    async def save_feedback(self, user_id: int, rating: Optional[int], feedback_type: str,
                             comment: Optional[str] = None, protocol_id: Optional[str] = None,
                             processing_time: Optional[float] = None, file_format: Optional[str] = None,
                             file_size: Optional[int] = None) -> None:
@@ -56,6 +56,6 @@ class FeedbackRepository:
             return {
                 "total": stats['total'] if stats else 0,
                 "average_rating": round(stats['average_rating'], 2) if stats and stats['average_rating'] else 0,
-                "by_type": {row['feedback_type']: {"count": row['count'], "average_rating": round(row['average_rating'], 2)}
+                "by_type": {row['feedback_type']: {"count": row['count'], "average_rating": round(row['average_rating'] or 0, 2)}
                             for row in by_type}
             }

@@ -88,3 +88,27 @@ def build_template_picker(
         rows.append([InlineKeyboardButton(text=cancel_text, callback_data=cancel_callback)])
 
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def template_catalog(templates):
+    """Единый каталог для команды, меню и возврата после просмотра."""
+    from collections import Counter
+
+    from src.utils.template_sort import category_label
+
+    counts = Counter(item.category or "general" for item in templates)
+    rows = [
+        [InlineKeyboardButton(text=f"{category_label(key)} ({count})",
+                              callback_data=f"view_template_category_{key}")]
+        for key, count in sorted(counts.items())
+    ]
+    if templates:
+        rows.append([InlineKeyboardButton(text=category_label("all"),
+                                          callback_data="view_template_category_all")])
+    rows.extend([
+        [InlineKeyboardButton(text="Создать шаблон", callback_data="add_template")],
+        [InlineKeyboardButton(text="Как устроены шаблоны", callback_data="templates_help")],
+    ])
+    text = (f"<b>Доступные шаблоны:</b> {len(templates)}\n\nВыберите категорию."
+            if templates else "Пока нет доступных шаблонов.")
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)

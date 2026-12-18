@@ -171,7 +171,9 @@ async def test_prompt_offers_a_way_out():
 
 @pytest.mark.asyncio
 async def test_cancel_button_closes_the_dialog():
-    cancel = _handler("cancel_header")
+    from src.handlers.callbacks.protocol_header_callbacks import setup_protocol_header_callbacks
+
+    router = setup_protocol_header_callbacks()
     state = FakeState(state="ProtocolHeaderEdit:waiting_for_header",
                       data={"header_history_id": 1})
     callback = SimpleNamespace(
@@ -181,7 +183,8 @@ async def test_cancel_button_closes_the_dialog():
         answer=AsyncMock(),
     )
 
-    await cancel(callback, state)
+    await router.callback_query.trigger(callback, state=state)
+    assert "Правка отменена" in callback.message.answer.await_args.args[0]
 
     assert await state.get_state() is None
 

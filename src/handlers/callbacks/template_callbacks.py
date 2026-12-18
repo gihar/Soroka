@@ -11,6 +11,7 @@ from src.services import ProcessingService, TemplateService, UserService
 from src.utils.telegram_safe import safe_edit_text
 from src.utils.template_sort import sort_templates_by_name
 from src.ux.html_text import esc
+from src.ux.keyboards import template_catalog
 from src.ux.message_builder import SOMETHING_WENT_WRONG, TEMPLATES_EMPTY, TEMPLATES_LOAD_FAILED
 
 from .helpers import _safe_callback_answer
@@ -60,7 +61,7 @@ def setup_template_callbacks(user_service: UserService, template_service: Templa
 
             if not templates:
                 await safe_edit_text(callback.message,
-                    TEMPLATES_EMPTY,
+                    TEMPLATES_EMPTY, reply_markup=template_catalog([])[1],
                     parse_mode="HTML"
                 )
                 return
@@ -96,7 +97,7 @@ def setup_template_callbacks(user_service: UserService, template_service: Templa
 
             if not templates:
                 await safe_edit_text(callback.message,
-                    TEMPLATES_EMPTY,
+                    TEMPLATES_EMPTY, reply_markup=template_catalog([])[1],
                     parse_mode="HTML"
                 )
                 return
@@ -186,7 +187,7 @@ def setup_template_callbacks(user_service: UserService, template_service: Templa
             templates = await template_service_local.get_all_templates()
 
             if not templates:
-                await safe_edit_text(callback.message, "Шаблоны не найдены. Обратитесь к администратору.")
+                await safe_edit_text(callback.message, TEMPLATES_EMPTY, reply_markup=template_catalog([])[1])
                 return
 
             keyboard = InlineKeyboardMarkup(inline_keyboard=[

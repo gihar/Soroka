@@ -43,7 +43,8 @@ _MAIN_VIEW_NAME_PROMPT = (
 # Вводная строка главного вида: одним предложением объясняет новичку, зачем шаг.
 # Живёт под заголовком, отдельно от нижнего предупреждения про «Участник N».
 _CARD_INTRO = (
-    "Назовите, кто есть кто — имена попадут в протокол вместо номеров спикеров."
+    "Назовите, кто есть кто — имена попадут в протокол вместо номеров спикеров. "
+    "Если вы не ответите, продолжу с уже указанными именами."
 )
 
 
@@ -326,45 +327,46 @@ def create_mapping_keyboard(
                 ).pack()
             )])
 
-        # Основные действия
-        keyboard_buttons.append([InlineKeyboardButton(
-            text="Подтвердить и продолжить",
-            callback_data=SmConfirm(user_id=user_id).pack()
-        )])
+        if speaker_mapping:
+            keyboard_buttons.append([InlineKeyboardButton(
+                text="Продолжить с этими именами",
+                callback_data=SmConfirm(user_id=user_id).pack()
+            )])
 
         keyboard_buttons.append([InlineKeyboardButton(
-            text="⏭ Пропустить сопоставление",
+            text="Продолжить без имён",
             callback_data=SmSkip(user_id=user_id).pack()
         )])
     
     return InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
 
 
-def format_skip_confirm_message() -> PlainCard:
+def format_skip_confirm_message(has_names: bool = False) -> PlainCard:
     """Содержимое под-вида подтверждения пустого пропуска (ADR-0005): простой экран.
 
     Называет цену одной строкой и переспрашивает — без назидательности. Тот же
     отправитель карточек доставит его как обычный текст.
     """
-    return PlainCard(
-        text="⚠️ Спикеры останутся метками «Участник N». Продолжить?"
-    )
+    if has_names:
+        return PlainCard(text="Не использовать даже те имена, которые вы уже указали? "
+                              "В протоколе голоса будут обозначены номерами.")
+    return PlainCard(text="В протоколе останутся обозначения «Участник 1», «Участник 2» и т. д. Продолжить?")
 
 
 def create_skip_confirm_keyboard(user_id: int) -> InlineKeyboardMarkup:
     """Клавиатура под-вида подтверждения пропуска: две кнопки.
 
-    «Да, продолжить» (``sm_skipok``) — финальное продолжение без имён; «Назвать
-    спикеров» возвращает к основному виду карточки тем же ``sm_cancel``, что и
+    «Продолжить без имён» (``sm_skipok``) — финальное продолжение без имён; «Вернуться
+    к именам» возвращает к основному виду карточки тем же ``sm_cancel``, что и
     прочие возвраты (оттуда доступен ручной ввод имени).
     """
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text="Да, продолжить",
+            text="Продолжить без имён",
             callback_data=SmSkipConfirm(user_id=user_id).pack(),
         )],
         [InlineKeyboardButton(
-            text="Назвать спикеров",
+            text="Вернуться к именам",
             callback_data=SmCancel(user_id=user_id).pack(),
         )],
     ])

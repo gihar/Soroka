@@ -148,15 +148,15 @@ def test_queue_messages_are_factual_without_smm():
         assert "очеред" in text.lower()
 
     long_text = tracker._format_queue_message(5, total_in_queue=7)
-    assert "ожидания" in long_text.lower()  # оценка ожидания сохранена
+    assert "Впереди: 5 задач" in long_text
 
 
 def test_queue_cancel_button_has_no_emoji():
-    """Кнопка отмены — «Отменить задачу», без ❌ (❌ только для ошибок)."""
+    """Кнопка отмены — «Убрать из очереди», без ❌ (❌ только для ошибок)."""
     tracker = _queue_tracker()
     button = tracker.create_cancel_button().inline_keyboard[0][0]
     assert emojis(button.text) == []
-    assert "Отменить" in button.text
+    assert button.text == "Убрать из очереди"
 
 
 # ---------------------------------------------------------------------------

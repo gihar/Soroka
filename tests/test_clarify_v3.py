@@ -59,9 +59,15 @@ def test_meeting_title_has_field_rule():
 # ---------------------------------------------------------------------------
 
 def test_templates_command_offers_help_button():
+    from types import SimpleNamespace
+
     import src.handlers.command_handlers as ch
 
-    assert 'callback_data="templates_help"' in inspect.getsource(ch)
+    for templates in ([], [SimpleNamespace(category="general")]):
+        text, keyboard = ch.template_catalog(templates)
+        actions = {btn.callback_data for row in keyboard.inline_keyboard for btn in row}
+        assert {"templates_help", "add_template"} <= actions
+        assert ("Пока нет" in text) == (not templates)
 
 
 def test_templates_help_callback_sends_real_help():

@@ -59,3 +59,11 @@ async def test_stats_aggregate_by_type_with_rounded_averages(feedback_repo):
     assert stats["average_rating"] == round((5 + 4 + 2) / 3, 2)
     assert stats["by_type"]["protocol_quality"] == {"count": 2, "average_rating": 4.5}
     assert stats["by_type"]["usability"] == {"count": 1, "average_rating": 2.0}
+
+async def test_text_only_feedback_does_not_change_average_rating(feedback_repo):
+    await feedback_repo.save_feedback(1, None, "bug_report", comment="Нет кнопки")
+    await feedback_repo.save_feedback(1, 4, "protocol_quality")
+    stats = await feedback_repo.get_feedback_stats()
+    assert stats["total"] == 2
+    assert stats["average_rating"] == 4
+    assert stats["by_type"]["bug_report"]["count"] == 1
