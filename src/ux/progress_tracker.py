@@ -112,7 +112,7 @@ class ProgressTracker:
         # Объединили технические этапы в более понятные для пользователя
         self.add_stage(
             "preparation", "Подготовка",
-            "Подготавливаю файл к обработке..."
+            "Готовлю запись…"
         )
         self.add_stage(
             "transcription", "Транскрипция",
@@ -459,7 +459,7 @@ class ProgressFactory:
         # Создаем начальное сообщение
         initial_message = await safe_send_message(
             bot, chat_id,
-            "<b>Обработка файла</b>\n\n⏳ Инициализация...",
+            "<b>Обработка файла</b>\n\n⏳ Готовлю запись…",
             parse_mode="HTML"
         )
         

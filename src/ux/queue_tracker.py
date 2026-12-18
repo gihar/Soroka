@@ -9,7 +9,6 @@ from aiogram import Bot
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 from loguru import logger
 
-from src.utils.duration import format_duration
 from src.utils.telegram_safe import safe_bot_edit_message, safe_send_message
 
 
@@ -32,7 +31,7 @@ class QueuePositionTracker:
         """Создать кнопку отмены задачи (без эмодзи: отмена — не ошибка)."""
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(
-                text="Отменить задачу",
+                text="Убрать из очереди",
                 callback_data=f"cancel_task_{self.task_id}"
             )]
         ])
@@ -51,28 +50,22 @@ class QueuePositionTracker:
     def _format_queue_message(self, position: int, total_in_queue: int) -> str:
         """Сообщение о позиции в очереди: факты без SMM-тона.
 
-        Позиция, всего в очереди и оценка ожидания — этого достаточно; отмена
+        Позиция и всего в очереди — этого достаточно; отмена
         всегда доступна кнопкой ниже. Никаких «Скоро начнём!» и советов-подсказок.
         """
         if position == 0:
             return (
-                "<b>Задача готова к обработке</b>\n\n"
-                "Ожидаем освобождения ресурсов.\n"
+                "<b>Ваша запись следующая</b>\n\n"
+                "Начну, когда завершится текущая обработка.\n"
                 f"Задач в очереди: {total_in_queue}"
             )
 
         lines = [
-            "<b>Задача в очереди</b>",
+            "<b>Запись в очереди</b>",
             "",
             f"Впереди: {position} {self._tasks_word(position)}",
             f"Всего в очереди: {total_in_queue}",
         ]
-
-        if position > 3:
-            # Примерное время ожидания (приблизительно 2-3 минуты на задачу).
-            estimated_minutes = position * 2.5
-            time_estimate = f"~{format_duration(estimated_minutes * 60)}"
-            lines.append(f"Примерное время ожидания: {time_estimate}")
 
         return "\n".join(lines)
     
@@ -131,8 +124,7 @@ class QueuePositionTracker:
         
         try:
             text = (
-                "<b>Задача отменена</b>\n\n"
-                "Обработка файла была отменена по вашему запросу."
+                "Запись убрана из очереди."
             )
             
             await safe_bot_edit_message(

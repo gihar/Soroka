@@ -12,7 +12,7 @@ from src.services import ProcessingService, TemplateService, UserService
 from src.utils.telegram_safe import safe_edit_text
 from src.utils.template_sort import category_label, sort_templates_by_name
 from src.ux.html_text import esc
-from src.ux.keyboards import BACK_TO_SETTINGS, build_template_picker
+from src.ux.keyboards import BACK_TO_SETTINGS, build_template_picker, template_catalog
 from src.ux.message_builder import SOMETHING_WENT_WRONG, TEMPLATES_EMPTY, TEMPLATES_LOAD_FAILED
 
 from .helpers import _safe_callback_answer
@@ -155,15 +155,9 @@ def setup_template_mgmt_callbacks(user_service: UserService, template_service: T
             if success:
                 # Показываем обновленный список
                 templates = await template_service.get_all_templates()
-                keyboard = InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(
-                        text=t.name,
-                        callback_data=f"view_template_{t.id}"
-                    )] for t in templates
-                ] + [[InlineKeyboardButton(text="Добавить шаблон", callback_data="add_template")]])
-
+                text, keyboard = template_catalog(templates)
                 await safe_edit_text(callback.message,
-                    "Шаблон удалён.\n\n<b>Доступные шаблоны:</b>",
+                    "Шаблон удалён.\n\n" + text,
                     reply_markup=keyboard,
                     parse_mode="HTML"
                 )
@@ -180,54 +174,8 @@ def setup_template_mgmt_callbacks(user_service: UserService, template_service: T
         try:
             templates = await template_service.get_all_templates()
 
-            # Группируем шаблоны по категориям
-            from collections import defaultdict
-            categories = defaultdict(list)
-            for template in templates:
-                category = template.category or 'general'
-                categories[category].append(template)
-
-            # Порядок отображения категорий (только реально существующие)
-            category_order = ['management', 'educational', 'technical', 'general']
-
-            keyboard_buttons = []
-
-            # Сортируем категории согласно заданному порядку
-            sorted_categories = []
-            # Сначала добавляем категории из списка порядка
-            for cat in category_order:
-                if cat in categories:
-                    sorted_categories.append((cat, categories[cat]))
-
-            # Затем добавляем остальные категории (если есть), отсортированные по алфавиту
-            for cat, tmpls in sorted(categories.items()):
-                if cat not in category_order:
-                    sorted_categories.append((cat, tmpls))
-
-            # Добавляем категории
-            for category, cat_templates in sorted_categories:
-                keyboard_buttons.append([InlineKeyboardButton(
-                    text=f"{category_label(category)} ({len(cat_templates)})",
-                    callback_data=f"view_template_category_{category}"
-                )])
-
-            # Добавляем кнопку "Все шаблоны"
-            keyboard_buttons.append([InlineKeyboardButton(
-                text=category_label("all"),
-                callback_data="view_template_category_all"
-            )])
-
-            # Добавляем кнопку создания шаблона
-            keyboard_buttons.append([InlineKeyboardButton(
-                text="Добавить шаблон",
-                callback_data="add_template"
-            )])
-
-            keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
-
-            await safe_edit_text(callback.message,
-                f"<b>Доступные шаблоны:</b> {len(templates)}\n\n"
-                "Выберите категорию для просмотра:",
+            text, keyboard = template_catalog(templates)
+            await safe_edit_text(callback.message, text,
                 reply_markup=keyboard,
                 parse_mode="HTML"
             )
@@ -357,7 +305,7 @@ def setup_template_mgmt_callbacks(user_service: UserService, template_service: T
 
                 await safe_edit_text(callback.message,
                     "<b>Шаблон по умолчанию сброшен</b>\n"
-                    "Перед обработкой бот будет спрашивать шаблон.",
+                    "При быстрой обработке подберу шаблон по записи.",
                     reply_markup=keyboard,
                     parse_mode="HTML"
                 )
@@ -381,7 +329,7 @@ def setup_template_mgmt_callbacks(user_service: UserService, template_service: T
 
             if not templates:
                 await safe_edit_text(callback.message,
-                    TEMPLATES_EMPTY,
+                    TEMPLATES_EMPTY, reply_markup=template_catalog([])[1],
                     parse_mode="HTML"
                 )
                 return

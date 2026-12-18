@@ -62,7 +62,7 @@ _DELIVERED_TEXT = (
 
 _SKIP_CONTINUED_TEXT = (
     "⏭ <b>Сопоставление пропущено</b>\n\n"
-    "⏳ Продолжаю генерацию протокола без замены имен спикеров..."
+    "⏳ Готовлю протокол без имён."
 )
 
 
@@ -84,16 +84,8 @@ def _chat_of(callback: CallbackQuery) -> TelegramPauseChannel:
 
 
 def _skip_needs_confirmation(session: MappingSession) -> bool:
-    """Стоит ли перед пропуском переспросить.
-
-    Трение оправдано только когда цена пропуска видна: быстрый прогон без
-    переданного списка участников, где ни один спикер не назван — все уйдут в
-    протокол метками «Участник N» молча (кейс 356). Если список передавали или
-    хоть кто-то назван — пропуск продолжается сразу, без лишнего шага.
-    """
-    has_participants = bool(session.request.participants_list)
-    has_any_name = bool(session.speaker_mapping)
-    return not has_participants and not has_any_name
+    """Перед отказом от введённых имён всегда показываем последствия."""
+    return bool(session.speaker_mapping) or not session.request.participants_list
 
 
 async def _finish_skip(
@@ -124,18 +116,11 @@ async def _skip_or_confirm(
     session: MappingSession,
     mapping_pause: MappingPause,
 ) -> None:
-    """Тело ``sm_skip``: развилка пропуска.
-
-    Цена пропуска видна (пустой прогон без списка, никто не назван) → показываем
-    под-вид подтверждения тем же отправителем карточек, сессию НЕ изымаем (peek):
-    продолжение — только после явного «Да, продолжить». Цены нет → продолжаем
-    сразу; атомарный take даёт защиту двойного тапа — второй тап получит None и
-    тихо выйдет.
-    """
+    """До подтверждения оставляем все имена в сессии."""
     if _skip_needs_confirmation(session):
         await edit_card(
             callback.message,
-            format_skip_confirm_message(),
+            format_skip_confirm_message(bool(session.speaker_mapping)),
             create_skip_confirm_keyboard(user_id),
         )
         return
@@ -335,12 +320,12 @@ async def _apply_main_view_names(
     unnamed = _unnamed_speakers(session)
     if not unnamed:
         await message.answer(
-            "Все спикеры уже названы. Нажмите «✅ Подтвердить и продолжить»."
+            "Все голоса подписаны. Нажмите «Продолжить с этими именами»."
         )
         return
     if len(names) > len(unnamed):
         await message.answer(
-            f"Без имени осталось {len(unnamed)} спикера, а имён — {len(names)}. "
+            f"Голосов без имени — {len(unnamed)}, а имён — {len(names)}. "
             f"Отправьте не больше {len(unnamed)}."
         )
         return
@@ -367,7 +352,7 @@ async def receive_speaker_name(message: Message) -> None:
     (ADR-0006): под-вид (``editing_speaker`` задан) — одно имя редактируемому
     спикеру (#99); главный вид (``editing_speaker`` пуст) — раскладка имён по
     неназванным спикерам (#100). Необратимого шага текст не запускает: карточка
-    лишь перерисовывается, продолжение — только по «✅ Подтвердить и продолжить».
+    лишь перерисовывается, продолжение — только по «Продолжить с этими именами».
     """
     try:
         user_id = message.from_user.id
@@ -552,7 +537,7 @@ def setup_speaker_mapping_callbacks(
     @router.callback_query(SmSkipConfirm.filter())
     @card_handler(
         session="take",
-        answer_text="⏳ Продолжаю обработку без сопоставления...",
+        answer_text="⏳ Готовлю протокол без имён…",
         on_error="edit",
     )
     async def speaker_mapping_skip_confirm_callback(

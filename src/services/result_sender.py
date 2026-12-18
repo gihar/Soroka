@@ -358,12 +358,15 @@ async def send_result_to_user(
         )
 
         if not delivered:
+            recovery = _protocol_actions_keyboard(getattr(result, "history_id", None), "messages")
             await safe_send_message(
                 bot, chat_id,
-                text=(
-                    "⚠️ Протокол доставлен не полностью.\n"
-                    "Отправьте запись ещё раз или выберите формат файла в /settings."
+                text="Протокол доставлен не полностью.\n" + (
+                    "Скачайте полный протокол кнопкой PDF или Word ниже."
+                    if recovery else
+                    "Выберите PDF или Word в /settings и пришлите запись ещё раз."
                 ),
+                reply_markup=recovery,
             )
 
         # Предупреждения конвейера уже доставлены в составе сводки (она идёт
@@ -386,7 +389,7 @@ async def send_result_to_user(
                 bot, chat_id,
                 text=(
                     "❌ Не удалось отправить протокол.\n"
-                    "Попробуйте ещё раз или выберите другой формат вывода в /settings."
+                    "Выберите другой формат в /settings и пришлите запись ещё раз."
                 ),
             )
         except Exception as send_error:

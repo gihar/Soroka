@@ -94,7 +94,7 @@ async def test_regen_cancel_edits_message(monkeypatch):
         from_user=SimpleNamespace(id=1),
     )
     await handler(callback)
-    assert edits["text"] == "Перегенерация отменена."
+    assert edits["text"] == "Создание новой версии отменено."
 
 
 # --- Пикер шаблона по умолчанию ----------------------------------------------

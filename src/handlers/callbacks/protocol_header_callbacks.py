@@ -65,7 +65,7 @@ def setup_protocol_header_callbacks() -> Router:
     """Диалог правки шапки: вопрос → ответ → исправленный протокол."""
     router = Router()
 
-    @router.callback_query(F.data.startswith("proto_header_"))
+    @router.callback_query(F.data.regexp(r"^proto_header_[0-9]+$"))
     async def ask_header(callback: CallbackQuery, state: FSMContext):
         """Спросить дату встречи и запомнить, какой протокол правим."""
         try:
@@ -86,7 +86,10 @@ def setup_protocol_header_callbacks() -> Router:
 
     @router.callback_query(F.data == _CANCEL_DATA)
     async def cancel_header(callback: CallbackQuery, state: FSMContext):
-        """Закрыть диалог, ничего не меняя."""
+        """Старая кнопка не должна отменять ввод в другом диалоге."""
+        if await state.get_state() != ProtocolHeaderEdit.waiting_for_header:
+            await _safe_callback_answer(callback, "Эта форма уже закрыта.")
+            return
         await state.set_state(None)
         try:
             await callback.message.edit_reply_markup(reply_markup=None)

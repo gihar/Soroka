@@ -38,8 +38,10 @@ def test_handlers_use_shared_label_not_local_dicts():
     """Ни один хендлер не рендерит англицизм и не держит мёртвых категорий."""
     import src.handlers.callbacks.template_mgmt_callbacks as mgmt
     import src.handlers.command_handlers as cmd
+    from src.ux import keyboards
 
-    for module in (mgmt, cmd):
+    assert cmd.template_catalog is mgmt.template_catalog is keyboards.template_catalog
+    for module in (mgmt, keyboards):
         src_text = inspect.getsource(module)
         assert "category_label" in src_text, f"{module.__name__} не использует category_label"
         # Мёртвые категории (product/sales) и англицизм-фолбэк выкинуты.

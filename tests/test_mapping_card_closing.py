@@ -143,8 +143,8 @@ async def test_double_tap_on_confirm_closes_once(store, card):
 async def test_double_tap_on_skip_closes_once(store, card):
     from src.ux.speaker_mapping_callback_data import SmSkip
 
-    # Кто-то назван — пропуск без переспроса, имена не применяются.
-    store.save(42, _session(mapping={"SPEAKER_1": "Иван"}))
+    # Есть список, но ни одно имя не привязано к голосу.
+    store.save(42, _session(participants=[{"name": "Иван"}]))
     spy = _ClosingSpy()
     skip = _handler(_router(spy), SmSkip)
 

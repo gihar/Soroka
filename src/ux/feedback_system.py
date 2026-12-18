@@ -2,10 +2,12 @@
 Система обратной связи и оценки качества работы бота
 """
 
+import asyncio
 import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from weakref import WeakValueDictionary
 
 from aiogram import F, Router
 from aiogram.filters import StateFilter
@@ -43,7 +45,7 @@ _COMMENT_FOLLOWUP = (
     "стоит поправить."
 )
 
-_COMMENT_SAVED = "Записал, спасибо — передам разработчику."
+_COMMENT_SAVED = "Спасибо за отзыв."
 
 _COMMENT_SKIPPED = "Оценка записана, спасибо."
 
@@ -57,7 +59,7 @@ class FeedbackEntry:
     """Запись обратной связи"""
     user_id: int
     timestamp: datetime
-    rating: int  # 1-5
+    rating: Optional[int]  # 1–5 или отзыв без оценки
     feedback_type: str  # "protocol_quality", "processing_speed", "user_experience", "bug_report"
     comment: Optional[str] = None
     protocol_id: Optional[str] = None
@@ -100,35 +102,20 @@ class FeedbackCollector:
         except Exception as e:
             logger.error(f"Ошибка загрузки обратной связи из БД: {e}")
     
-    def add_feedback(self, feedback: FeedbackEntry):
-        """Добавить обратную связь"""
+    async def add_feedback(self, feedback: FeedbackEntry):
+        """Сначала записываем отзыв в базу, затем обновляем локальный список."""
+        await feedback_repo.save_feedback(
+            user_id=feedback.user_id,
+            rating=feedback.rating,
+            feedback_type=feedback.feedback_type,
+            comment=feedback.comment,
+            protocol_id=feedback.protocol_id,
+            processing_time=feedback.processing_time,
+            file_format=feedback.file_format,
+            file_size=feedback.file_size,
+        )
         self.feedback_storage.append(feedback)
-        logger.info(f"Получена обратная связь от пользователя {feedback.user_id}: {feedback.rating}/5")
-        
-        # Сохраняем в БД асинхронно
-        import asyncio
-        try:
-            loop = asyncio.get_event_loop()
-            loop.create_task(self._save_feedback_to_db(feedback))
-        except Exception as e:
-            logger.error(f"Ошибка сохранения обратной связи в БД: {e}")
-    
-    async def _save_feedback_to_db(self, feedback: FeedbackEntry):
-        """Сохранить обратную связь в БД"""
-        try:
-            await feedback_repo.save_feedback(
-                user_id=feedback.user_id,
-                rating=feedback.rating,
-                feedback_type=feedback.feedback_type,
-                comment=feedback.comment,
-                protocol_id=feedback.protocol_id,
-                processing_time=feedback.processing_time,
-                file_format=feedback.file_format,
-                file_size=feedback.file_size
-            )
-        except Exception as e:
-            logger.error(f"Ошибка сохранения обратной связи: {e}")
-    
+
     async def get_statistics(self) -> Dict[str, Any]:
         """Получить статистику обратной связи"""
         try:
@@ -141,7 +128,12 @@ class FeedbackCollector:
                 return {"total": 0, "average_rating": 0, "by_type": {}}
             
             total = len(self.feedback_storage)
-            average_rating = sum(f.rating for f in self.feedback_storage) / total
+
+            def average(entries):
+                ratings = [entry.rating for entry in entries if entry.rating is not None]
+                return sum(ratings) / len(ratings) if ratings else 0
+
+            average_rating = average(self.feedback_storage)
             
             by_type = {}
             for feedback in self.feedback_storage:
@@ -153,7 +145,7 @@ class FeedbackCollector:
             # Пересчитываем средние рейтинги по типам
             for feedback_type in by_type:
                 type_feedbacks = [f for f in self.feedback_storage if f.feedback_type == feedback_type]
-                by_type[feedback_type]["average_rating"] = sum(f.rating for f in type_feedbacks) / len(type_feedbacks)
+                by_type[feedback_type]["average_rating"] = average(type_feedbacks)
             
             return {
                 "total": total,
@@ -184,7 +176,7 @@ class FeedbackUI:
         """Единый текст-приглашение к обратной связи (один слоган во всём боте)."""
         return (
             "<b>Обратная связь</b>\n\n"
-            "Помогите сделать бота лучше. Выберите тип обратной связи:"
+            "Здесь можно оценить работу бота, сообщить об ошибке или предложить улучшение."
         )
 
     @staticmethod
@@ -243,7 +235,7 @@ class FeedbackUI:
             ],
             [
                 InlineKeyboardButton(
-                    text="Предложение улучшения",
+                    text="Предложить улучшение",
                     callback_data="feedback_type_suggestion"
                 )
             ]
@@ -252,15 +244,16 @@ class FeedbackUI:
         return InlineKeyboardMarkup(inline_keyboard=buttons)
     
     @staticmethod
-    @staticmethod
-    def create_comment_keyboard() -> InlineKeyboardMarkup:
+    def create_comment_keyboard(*, rated: bool = True) -> InlineKeyboardMarkup:
         """Выход из свободного ввода: писать текст — дело добровольное."""
         return InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
-                text="⏭ Пропустить", callback_data="feedback_comment_skip"
+                text="Без комментария" if rated else "Отмена",
+                callback_data="feedback_comment_skip"
             )
         ]])
 
+    @staticmethod
     def format_feedback_request(feedback_type: str) -> str:
         """Сформировать запрос обратной связи"""
         type_messages = {
@@ -279,16 +272,7 @@ class FeedbackUI:
                 "Насколько удобно было использовать бота?\n"
                 "Понятен ли интерфейс и логика работы?"
             ),
-            "bug_report": (
-                "<b>Сообщение об ошибке</b>\n\n"
-                "Оцените серьезность проблемы и опишите что произошло.\n"
-                "Ваш отзыв поможет нам исправить ошибки."
-            ),
-            "suggestion": (
-                "<b>Предложение улучшения</b>\n\n"
-                "Есть идеи как сделать бота лучше?\n"
-                "Оцените важность вашего предложения."
-            )
+            **_COMMENT_PROMPTS,
         }
         
         return type_messages.get(feedback_type, "Оцените работу бота:")
@@ -317,6 +301,7 @@ def setup_feedback_handlers(feedback_collector: FeedbackCollector) -> Router:
             # Цифра — половина сигнала. Вторую половину спрашиваем текстом;
             # запись в сборщик уходит одна, после ответа или пропуска.
             await state.update_data(
+                feedback_prompt_id=callback.message.message_id,
                 feedback_type=feedback_type, feedback_rating=rating
             )
             await state.set_state(FeedbackInput.waiting_for_comment)
@@ -330,11 +315,14 @@ def setup_feedback_handlers(feedback_collector: FeedbackCollector) -> Router:
             
         except Exception as e:
             logger.error(f"Ошибка обработки рейтинга: {e}")
-            await callback.answer("Не удалось сохранить оценку, попробуйте ещё раз")
+            await callback.answer("Не удалось открыть форму. Выберите оценку ещё раз.")
+            return
+        await callback.answer()
     
     @router.callback_query(F.data.startswith("feedback_skip_"))
     async def handle_skip_feedback(callback: CallbackQuery):
         """Обработчик пропуска оценки"""
+        await callback.answer()
         await safe_edit_text(
             callback.message,
             "<b>Оценка пропущена</b>\n\n"
@@ -356,15 +344,17 @@ def setup_feedback_handlers(feedback_collector: FeedbackCollector) -> Router:
             
             if feedback_type in _TEXT_FIRST_TYPES:
                 await state.update_data(
+                    feedback_prompt_id=callback.message.message_id,
                     feedback_type=feedback_type, feedback_rating=None
                 )
                 await state.set_state(FeedbackInput.waiting_for_comment)
                 await safe_edit_text(
                     callback.message,
                     _comment_prompt(feedback_type),
-                    reply_markup=FeedbackUI.create_comment_keyboard(),
+                    reply_markup=FeedbackUI.create_comment_keyboard(rated=False),
                     parse_mode="HTML"
                 )
+                await callback.answer()
                 return
 
             message_text = FeedbackUI.format_feedback_request(feedback_type)
@@ -376,6 +366,7 @@ def setup_feedback_handlers(feedback_collector: FeedbackCollector) -> Router:
                 reply_markup=keyboard,
                 parse_mode="HTML"
             )
+            await callback.answer()
             
         except Exception as e:
             logger.error(f"Ошибка выбора типа обратной связи: {e}")
@@ -390,34 +381,50 @@ def setup_feedback_handlers(feedback_collector: FeedbackCollector) -> Router:
             comment=comment,
         )
 
+    # Двойной тап или одновременные текст и кнопка завершают форму один раз.
+    locks = WeakValueDictionary()
+
+    async def finish(user_id, state, *, comment=None, prompt_id=None):
+        async with locks.setdefault(user_id, asyncio.Lock()):
+            data = await state.get_data()
+            if (await state.get_state() != FeedbackInput.waiting_for_comment
+                    or (prompt_id is not None and prompt_id != data.get("feedback_prompt_id"))):
+                return None
+            if comment or data.get("feedback_rating") is not None:
+                await feedback_collector.add_feedback(_entry(user_id, data, comment))
+                result = _COMMENT_SAVED if comment else _COMMENT_SKIPPED
+            else:
+                result = "Отзыв не отправлен."
+            await state.set_state(None)
+            return result
+
     @router.message(StateFilter(FeedbackInput.waiting_for_comment), F.text)
     async def receive_feedback_comment(message: Message, state: FSMContext):
-        """Одно сообщение свободным текстом — то, ради чего /feedback и нужен."""
+        if not message.text.strip():
+            await message.answer("Напишите отзыв одним сообщением или нажмите кнопку под вопросом.")
+            return
         try:
-            data = await state.get_data()
-            await state.set_state(None)
-            feedback_collector.add_feedback(
-                _entry(message.from_user.id, data, comment=message.text)
-            )
-            await message.answer(_COMMENT_SAVED)
-        except Exception as e:
-            logger.error(f"Не удалось сохранить отзыв: {e}")
-            await message.answer(
-                "❌ Не удалось сохранить отзыв.\n"
-                "Попробуйте ещё раз командой /feedback."
-            )
+            result = await finish(message.from_user.id, state, comment=message.text)
+        except Exception:
+            logger.exception("Не удалось сохранить отзыв")
+            await message.answer("Не удалось сохранить отзыв. Отправьте текст ещё раз.")
+            return
+        if result:
+            await message.answer(result)
 
     @router.callback_query(F.data == "feedback_comment_skip")
     async def skip_feedback_comment(callback: CallbackQuery, state: FSMContext):
-        """Писать текст добровольно: оценка сохраняется и без него."""
         try:
-            data = await state.get_data()
-            await state.set_state(None)
-            feedback_collector.add_feedback(_entry(callback.from_user.id, data))
-            await safe_edit_text(callback.message, _COMMENT_SKIPPED)
-        except Exception as e:
-            logger.error(f"Не удалось сохранить оценку: {e}")
-            await callback.answer("Не удалось сохранить, попробуйте ещё раз")
+            result = await finish(callback.from_user.id, state, prompt_id=callback.message.message_id)
+        except Exception:
+            logger.exception("Не удалось сохранить оценку")
+            await callback.answer("Не удалось сохранить оценку. Нажмите ещё раз.")
+            return
+        if result is None:
+            await callback.answer("Форма закрыта. Новый отзыв можно оставить через /feedback.")
+            return
+        await callback.answer()
+        await safe_edit_text(callback.message, result)
 
     return router
 

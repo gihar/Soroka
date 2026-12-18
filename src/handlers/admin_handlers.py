@@ -4,13 +4,13 @@
 
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import BufferedInputFile, CallbackQuery, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from loguru import logger
 
 from src.api.monitoring import monitoring_api
 from src.config import settings
 from src.handlers.admin_model_handlers import setup_admin_model_handlers
-from src.reliability.health_check import health_checker
+from src.reliability.health_check import HealthStatus, health_checker
 from src.services.processing_service import ProcessingService
 from src.utils.admin_utils import is_admin
 from src.utils.telegram_safe import safe_answer, safe_edit_text
@@ -50,7 +50,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             await safe_answer(message, report, parse_mode="Markdown")
         except Exception as e:
             logger.error(f"Ошибка в status_handler: {e}")
-            await message.answer(f"❌ Ошибка при получении статуса: {e}")
+            await message.answer("Не удалось получить статус. Проверьте журнал и повторите попытку.")
     
     @router.message(Command("health"))
     async def health_handler(message: Message):
@@ -69,7 +69,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
 
         except Exception as e:
             logger.error(f"Ошибка в health_handler: {e}")
-            await message.answer(f"❌ Ошибка при проверке здоровья: {e}")
+            await message.answer("Не удалось проверить состояние сервисов. Проверьте журнал и повторите попытку.")
     
     @router.message(Command("stats"))
     async def stats_handler(message: Message):
@@ -144,6 +144,15 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             logger.error(f"Ошибка в stats_handler: {e}")
             await message.answer(_STATS_FAILED)
     
+    reset_prompt = (
+        "Сбросить защиту от повторных сбоев генерации протоколов и обработки файлов? "
+        "Счётчики ошибок и статусы проверок сервисов тоже сбросятся."
+    )
+    reset_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Сбросить защиту и статусы", callback_data="confirm_admin_reset")],
+        [InlineKeyboardButton(text="Отмена", callback_data="cancel_admin_reset")],
+    ])
+
     @router.message(Command("reset_reliability"))
     async def reset_reliability_handler(message: Message):
         """Обработчик команды /reset_reliability - сброс компонентов надежности"""
@@ -151,25 +160,8 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             await message.answer(ACCESS_DENIED)
             return
         
-        try:
-            await message.answer("⏳ Сбрасываю компоненты надежности")
+        await message.answer(reset_prompt, reply_markup=reset_keyboard)
 
-            # Сбрасываем компоненты
-            from src.llm import protocol_generator
-            await protocol_generator.reset()
-            await processing_service.reset_reliability_components()
-
-            # Сбрасываем health checker
-            for name, cb in health_checker.component_health.items():
-                cb.consecutive_failures = 0
-                cb.status = health_checker.HealthStatus.UNKNOWN
-
-            await message.answer("✅ Компоненты надежности сброшены успешно.")
-            
-        except Exception as e:
-            logger.error(f"Ошибка в reset_reliability_handler: {e}")
-            await message.answer(f"❌ Ошибка при сбросе: {e}")
-    
     @router.message(Command("export_stats"))
     async def export_stats_handler(message: Message):
         """Обработчик команды /export_stats - экспорт статистики в JSON"""
@@ -208,7 +200,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             
         except Exception as e:
             logger.error(f"Ошибка в export_stats_handler: {e}")
-            await message.answer(f"❌ Ошибка при экспорте: {e}")
+            await message.answer("Не удалось выгрузить статистику. Проверьте журнал и повторите попытку.")
     
     @router.message(Command("transcription_mode"))
     async def transcription_mode_handler(message: Message):
@@ -223,7 +215,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
 
         except Exception as e:
             logger.error(f"Ошибка в transcription_mode_handler: {e}")
-            await message.answer(f"❌ Ошибка при получении режимов транскрипции: {e}")
+            await message.answer("Не удалось загрузить режимы распознавания. Проверьте журнал и повторите попытку.")
     
     @router.message(Command("admin_help"))
     async def admin_help_handler(message: Message):
@@ -291,7 +283,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             
         except Exception as e:
             logger.error(f"Ошибка в optimize_handler: {e}")
-            await message.answer(f"❌ Ошибка при оптимизации: {e}")
+            await message.answer("Не удалось завершить оптимизацию. Проверьте журнал и повторите попытку.")
     
     @router.message(Command("cleanup"))
     async def cleanup_handler(message: Message):
@@ -345,7 +337,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
 
         except Exception as e:
             logger.error(f"Ошибка в cleanup_force_handler: {e}")
-            await message.answer(f"❌ Ошибка при принудительной очистке: {e}")
+            await message.answer("Не удалось завершить очистку. Проверьте журнал и повторите попытку.")
     
     # ============================================================================
     # Обработчики callback-кнопок административного меню
@@ -366,7 +358,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             await safe_edit_text(callback.message, report, parse_mode="Markdown")
         except Exception as e:
             logger.error(f"Ошибка в admin_status_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка при получении статуса: {e}")
+            await safe_edit_text(callback.message, "Не удалось получить статус. Проверьте журнал и повторите попытку.")
     
     @router.callback_query(F.data == "admin_health")
     async def admin_health_callback(callback: CallbackQuery):
@@ -384,7 +376,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             await safe_edit_text(callback.message, report, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Ошибка в admin_health_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка при проверке здоровья: {e}")
+            await safe_edit_text(callback.message, "Не удалось проверить состояние сервисов. Проверьте журнал и повторите попытку.")
     
     @router.callback_query(F.data == "admin_performance")
     async def admin_performance_callback(callback: CallbackQuery):
@@ -458,7 +450,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             )
         except Exception as e:
             logger.error(f"Ошибка в admin_transcription_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка при получении режимов транскрипции: {e}")
+            await safe_edit_text(callback.message, "Не удалось загрузить режимы распознавания. Проверьте журнал и повторите попытку.")
     
     @router.callback_query(F.data == "admin_reset")
     async def admin_reset_callback(callback: CallbackQuery):
@@ -467,24 +459,35 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             await callback.answer("❌ Недостаточно прав", show_alert=True)
             return
         
+        await callback.answer()
+        await safe_edit_text(callback.message, reset_prompt, reply_markup=reset_keyboard)
+
+    @router.callback_query(F.data.in_({"confirm_admin_reset", "cancel_admin_reset"}))
+    async def finish_admin_reset(callback: CallbackQuery):
+        if not is_admin(callback.from_user.id):
+            await callback.answer(ACCESS_DENIED, show_alert=True)
+            return
+        await callback.answer()
+        if callback.data == "cancel_admin_reset":
+            await safe_edit_text(callback.message, "Сброс отменён.")
+            return
         try:
-            await callback.answer()
-            await safe_edit_text(callback.message, "⏳ Сбрасываю компоненты надежности")
+            await safe_edit_text(callback.message, "Сбрасываю защиту и статусы проверок…")
 
             # Сбрасываем компоненты
             from src.llm import protocol_generator
             await protocol_generator.reset()
-            await processing_service.reset_reliability_components()
+            await processing_service.processing_circuit_breaker.reset()
 
             # Сбрасываем health checker
             for name, cb in health_checker.component_health.items():
                 cb.consecutive_failures = 0
-                cb.status = health_checker.HealthStatus.UNKNOWN
+                cb.status = HealthStatus.UNKNOWN
 
-            await safe_edit_text(callback.message, "✅ Компоненты надежности сброшены успешно.")
+            await safe_edit_text(callback.message, "Защита, счётчики ошибок и статусы проверок сброшены.")
         except Exception as e:
             logger.error(f"Ошибка в admin_reset_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка при сбросе: {e}")
+            await safe_edit_text(callback.message, "Не удалось завершить сброс. Проверьте журнал и повторите попытку.")
     
     @router.callback_query(F.data == "admin_export")
     async def admin_export_callback(callback: CallbackQuery):
@@ -514,7 +517,7 @@ def setup_admin_handlers(processing_service: ProcessingService) -> Router:
             await callback.message.delete()
         except Exception as e:
             logger.error(f"Ошибка в admin_export_callback: {e}")
-            await safe_edit_text(callback.message, f"❌ Ошибка при экспорте: {e}")
+            await safe_edit_text(callback.message, "Не удалось выгрузить статистику. Проверьте журнал и повторите попытку.")
     
     @router.callback_query(F.data == "admin_help")
     async def admin_help_callback(callback: CallbackQuery):

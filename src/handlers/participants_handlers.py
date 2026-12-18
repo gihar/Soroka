@@ -87,7 +87,7 @@ async def show_participants_menu(
                 saved = participants_service.participants_from_json(user.saved_participants)
                 if saved:
                     keyboard_buttons.append([InlineKeyboardButton(
-                        text=f"Использовать сохраненный ({len(saved)} чел.)",
+                        text=f"Сохранённый список ({len(saved)} чел.)",
                         callback_data="use_saved_participants"
                     )])
             except Exception:
@@ -103,7 +103,7 @@ async def show_participants_menu(
 
         # Skip
         keyboard_buttons.append([InlineKeyboardButton(
-            text="⏭ Без участников",
+            text="Без списка",
             callback_data="skip_participants"
         )])
 
@@ -205,8 +205,7 @@ def setup_participants_handlers() -> Router:
                 "Если на встрече упоминались проекты, добавьте их последней "
                 "строкой:\n"
                 "<code>Проекты: Сорока, Детский мир</code>\n\n"
-                "С ними протокол точнее разложит обсуждение по пунктам и не "
-                "исказит названия.",
+                "Укажите названия проектов так, как они должны выглядеть в протоколе.",
                 reply_markup=keyboard,
                 parse_mode="HTML"
             )
@@ -274,7 +273,9 @@ def setup_participants_handlers() -> Router:
             display_text = participants_service.format_participants_for_display(participants)
             
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="Использовать", callback_data="confirm_participants")]
+                [InlineKeyboardButton(text="Использовать", callback_data="confirm_participants")],
+                [InlineKeyboardButton(text="Ввести другой список", callback_data="input_new_participants")],
+                [InlineKeyboardButton(text="Без списка", callback_data="skip_participants")]
             ])
             
             await safe_answer(callback.message,
@@ -390,13 +391,11 @@ def setup_participants_handlers() -> Router:
                 # Добавляем предупреждение если есть
                 warning_text = ""
                 if meeting_info.topic == "Не указана":
-                    warning_text = "\n\n⚠️ Тема встречи не указана, будет использовано значение по умолчанию"
+                    warning_text = "\n\n⚠️ Не нашёл тему встречи. Название можно изменить под готовым протоколом."
 
                 keyboard = InlineKeyboardMarkup(inline_keyboard=[
-                    [
-                        InlineKeyboardButton(text="Использовать", callback_data="confirm_meeting_info"),
-                        InlineKeyboardButton(text="Сохранить и использовать", callback_data="save_meeting_info")
-                    ],
+                    [InlineKeyboardButton(text="Только для этой встречи", callback_data="confirm_meeting_info")],
+                    [InlineKeyboardButton(text="Сохранить список", callback_data="save_meeting_info")],
                     [
                         InlineKeyboardButton(text="⬅️ Назад", callback_data="input_new_participants"),
                         InlineKeyboardButton(text="⏭ Пропустить", callback_data="skip_participants")
@@ -404,8 +403,8 @@ def setup_participants_handlers() -> Router:
                 ])
 
                 await safe_answer(message,
-                    f"<b>Автоматически извлечена информация о встрече:</b>\n\n"
-                    f"{display_text}{warning_text}\n\n<b>Использовать эту информацию?</b>",
+                    f"<b>Данные из приглашения</b>\n\n"
+                    f"{display_text}{warning_text}\n\n<b>Сохранить список участников для следующих встреч?</b>",
                     reply_markup=keyboard,
                     parse_mode="HTML"
                 )
@@ -419,10 +418,8 @@ def setup_participants_handlers() -> Router:
                 display_text = participants_service.format_participants_for_display(all_participants)
 
                 keyboard = InlineKeyboardMarkup(inline_keyboard=[
-                    [
-                        InlineKeyboardButton(text="Подтвердить", callback_data="confirm_participants"),
-                        InlineKeyboardButton(text="Сохранить и использовать", callback_data="save_and_confirm_participants")
-                    ],
+                    [InlineKeyboardButton(text="Только для этой встречи", callback_data="confirm_participants")],
+                    [InlineKeyboardButton(text="Сохранить список", callback_data="save_and_confirm_participants")],
                     [
                         InlineKeyboardButton(text="⬅️ Назад", callback_data="input_new_participants"),
                         InlineKeyboardButton(text="⏭ Пропустить", callback_data="skip_participants")
@@ -430,7 +427,7 @@ def setup_participants_handlers() -> Router:
                 ])
 
                 await safe_answer(message,
-                    f"{display_text}\n\n<b>Все верно?</b>",
+                    f"{display_text}\n\n<b>Сохранить список участников для следующих встреч?</b>",
                     reply_markup=keyboard,
                     parse_mode="HTML"
                 )
@@ -477,7 +474,7 @@ def setup_participants_handlers() -> Router:
             data = await state.get_data()
             meeting_info_data = data.get('meeting_info', {})
 
-            if not meeting_info_data:
+            if not meeting_info_data or not data.get("participants_list"):
                 await callback.answer("❌ Информация о встрече не найдена", show_alert=True)
                 return
 
@@ -493,9 +490,11 @@ def setup_participants_handlers() -> Router:
 
                 # Обновляем пользователя в БД
                 from src.database import user_repo
-                await user_repo.update_saved_participants(callback.from_user.id, participants_json)
+                if not await user_repo.update_saved_participants(callback.from_user.id, participants_json):
+                    await callback.answer("Не удалось сохранить список. Нажмите ещё раз.", show_alert=True)
+                    return
 
-            await callback.answer("✅ Информация сохранена и будет использована")
+            await callback.answer("Список сохранён для следующих встреч.")
 
             # Переходим к выбору шаблона (шаг 2)
             from src.handlers.message_handlers import _show_template_selection_step2
@@ -552,9 +551,11 @@ def setup_participants_handlers() -> Router:
 
             # Обновляем пользователя в БД
             from src.database import user_repo
-            await user_repo.update_saved_participants(callback.from_user.id, participants_json)
+            if not await user_repo.update_saved_participants(callback.from_user.id, participants_json):
+                await callback.answer("Не удалось сохранить список. Нажмите ещё раз.", show_alert=True)
+                return
 
-            await callback.answer("✅ Список сохранен и будет использован")
+            await callback.answer("Список сохранён для следующих встреч.")
 
             # Переходим к выбору шаблона (шаг 2)
             from src.handlers.message_handlers import _show_template_selection_step2

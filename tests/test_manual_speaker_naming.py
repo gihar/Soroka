@@ -402,8 +402,8 @@ def test_skip_needs_confirmation_when_empty_quick_run():
     assert _skip_needs_confirmation(session) is True
 
 
-def test_skip_no_confirmation_when_someone_named():
-    """Хоть один спикер назван → пропуск без трения: цена не в пустоте."""
+def test_confirm_before_discarding_names():
+    """Перед отказом от введённых имён нужно подтверждение."""
     from src.handlers.callbacks.speaker_mapping_callbacks import (
         _skip_needs_confirmation,
     )
@@ -412,7 +412,7 @@ def test_skip_no_confirmation_when_someone_named():
         participants=None, speaker_mapping={"SPEAKER_1": "Иван"}
     )
 
-    assert _skip_needs_confirmation(session) is False
+    assert _skip_needs_confirmation(session) is True
 
 
 def test_skip_no_confirmation_when_participants_passed():
@@ -452,7 +452,7 @@ def test_skip_confirm_keyboard_offers_continue_and_naming():
     assert continue_button.callback_data == "sm_skipok:42"
     assert naming_button.callback_data == "sm_cancel:42"
     assert "продолж" in continue_button.text.lower()
-    assert "назв" in naming_button.text.lower()
+    assert naming_button.text == "Вернуться к именам"
 
 
 def _registered_handler(router, cbdata_cls):
@@ -583,8 +583,7 @@ async def test_skip_or_confirm_shows_subview_and_keeps_session(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_skip_or_confirm_continues_without_friction(monkeypatch):
-    """Кто-то назван / список был → пропуск продолжает сразу: пустой mapping,
-    сессия изъята (take, защита двойного тапа), под-вида нет."""
+    """Передан список, но ни одно имя не привязано к голосу."""
     import src.handlers.callbacks.speaker_mapping_callbacks as cb
 
     async def fake_edit_text(message, text, **kwargs):
@@ -600,7 +599,7 @@ async def test_skip_or_confirm_continues_without_friction(monkeypatch):
     mapping_pause = _PauseSpy(continued)
 
     session = _make_session(
-        participants=None, speaker_mapping={"SPEAKER_1": "Иван"}
+        participants=[{"name": "Иван"}], speaker_mapping={}
     )
     mapping_sessions.save(42, session)
 
@@ -613,3 +612,33 @@ async def test_skip_or_confirm_continues_without_friction(monkeypatch):
     assert mapping_sessions.peek(42) is None  # take изъял
 
 
+
+@pytest.mark.asyncio
+async def test_router_protects_partial_mapping(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from aiogram.types import CallbackQuery
+
+    import src.handlers.callbacks.speaker_mapping_callbacks as cb
+
+    edit = AsyncMock()
+    monkeypatch.setattr(cb, "edit_card", edit)
+    monkeypatch.setattr(cb, "safe_edit_text", AsyncMock())
+    continued = []
+    router = cb.setup_speaker_mapping_callbacks(SimpleNamespace(), SimpleNamespace(), _PauseSpy(continued))
+    state = _FakeState()
+    session = _make_session(speaker_mapping={"SPEAKER_1": "Иван"})
+    mapping_sessions.save(42, session)
+    query = MagicMock(spec=CallbackQuery)
+    query.from_user = SimpleNamespace(id=42)
+    query.message = _FakeMessage(42)
+    query.answer = AsyncMock()
+    query.data = "sm_skip:42"
+    await router.callback_query.trigger(query, state=state)
+    assert "уже указали" in edit.await_args.args[1].to_plain()
+    assert mapping_sessions.peek(42) is session
+    assert not continued
+    query.data = "sm_confirm:42"
+    await router.callback_query.trigger(query, state=state)
+    assert continued[-1]["reason"] is CloseReason.CONFIRMED
+    assert continued[-1]["session"].speaker_mapping == {"SPEAKER_1": "Иван"}

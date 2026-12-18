@@ -110,13 +110,13 @@ class UserRepository:
         """Update saved participants list. Schema (saved_participants) is guaranteed by init_db."""
         try:
             async with self._db.connect() as db:
-                await db.execute("""
+                cursor = await db.execute("""
                     UPDATE users
                     SET saved_participants = ?, updated_at = CURRENT_TIMESTAMP
                     WHERE telegram_id = ?
                 """, (participants_json, telegram_id))
                 await db.commit()
-                return True
+                return cursor.rowcount > 0
         except Exception as e:
             logger.error(f"Error updating participants list: {e}")
             return False

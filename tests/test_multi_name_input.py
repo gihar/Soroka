@@ -342,7 +342,7 @@ async def test_text_when_all_named_changes_nothing_and_points_to_confirm():
 
     assert winner is router
     assert session.speaker_mapping == {"SPEAKER_1": "Пётр Иванов", "SPEAKER_2": "Аня Ли"}
-    assert "Подтвердить" in message.replies[-1]
+    assert "Продолжить с этими именами" in message.replies[-1]
 
 
 class _ContinueSpy:
