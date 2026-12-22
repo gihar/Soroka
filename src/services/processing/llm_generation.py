@@ -157,6 +157,8 @@ class LLMGenerationService:
         from src.llm.protocol_generator import analysis_call
 
         if choice.analysis is None:
+            # После паузы отправляем только доступные на момент запроса описания.
+            choice.candidates = await self._template_service.get_user_templates(request.user_id)
             preset = self._preset or await resolve_active_preset(app_settings_repo, model_preset_repo)
             call = analysis_call(transcription_result.best_transcript, MeetingInputs.from_request(request), preset)
             choice.analysis = await protocol_generator.structured_call(**choice.enrich(call))

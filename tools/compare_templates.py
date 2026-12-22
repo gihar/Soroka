@@ -4,6 +4,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from src.template_policy import MIN_CONFIDENCE, fallback_reason
+
 FIXED = {"technical": "technical", "educational": "lecture", "management": "od", "status": "daily"}
 SYSTEM = {"standard", "summary", "technical", "od", "daily", "retro", "lecture"}
 
@@ -21,9 +23,11 @@ def compare(dataset: dict, threshold: float) -> dict:
             candidates = SYSTEM.union(case.get("custom", []))
             if case["expected"] not in candidates or case["legacy"] not in candidates:
                 raise ValueError(f"Недоступный шаблон в примере {case['id']}")
-            score = case.get("confidence")
-            valid = (case.get("recommended") in candidates and type(score) in (float, int)
-                     and threshold <= score <= 1)
+            key = case.get("recommended")
+            valid = not fallback_reason(
+                case.get("confidence"), available=isinstance(key, str) and key in candidates,
+                reason_valid=case.get("reason_valid", True) is True, threshold=threshold,
+            )
             predictions = (case["legacy"], FIXED.get(case["meeting_type"], "standard"),
                            case["recommended"] if valid else "standard")
             chosen = predictions[index]
@@ -43,7 +47,7 @@ def compare(dataset: dict, threshold: float) -> dict:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
-    parser.add_argument("--threshold", type=float, default=0.8)
+    parser.add_argument("--threshold", type=float, default=MIN_CONFIDENCE)
     args = parser.parse_args()
     print(json.dumps(compare(json.loads(args.dataset.read_text(encoding="utf-8")), args.threshold),
                      indent=2, ensure_ascii=False, sort_keys=True))

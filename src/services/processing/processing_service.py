@@ -288,8 +288,7 @@ class ProcessingService(BaseProcessingService):
 
         if settings.llm_template_selection and not request.template_id:
             template = TemplateChoice(
-                await self.template_service.get_user_templates(request.user_id),
-                request.meeting_topic, request.meeting_agenda,
+                candidates=[], topic=request.meeting_topic, agenda=request.meeting_agenda,
             )
             mapping_result = await self._run_speaker_mapping(request, transcription_result, template)
         else:
@@ -412,6 +411,8 @@ class ProcessingService(BaseProcessingService):
                     f"  ... и еще {len(request.participants_list) - 5} участников"
                 )
 
+            if choice:
+                choice.candidates = await self.template_service.get_user_templates(request.user_id)
             speaker_mapping, meeting_type = (
                 await speaker_mapping_service.map_speakers_to_participants(
                     diarization_data=transcription_result.diarization,

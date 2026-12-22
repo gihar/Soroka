@@ -180,3 +180,14 @@ async def test_mapping_provider_refusal_is_not_a_bad_recommendation(run, monkeyp
     with pytest.raises(LLMAccessNotPurchasedError):
         await run.run(run.request)
     assert not run.chat.delivered
+
+
+async def test_late_analysis_does_not_send_a_removed_description(run):
+    run.templates.append(SimpleNamespace(id=90, name="Моя сводка", description="Удалённое описание",
+                                         is_default=False, content="{{ decisions }}"))
+    run.service().template_service.get_user_templates = AsyncMock(side_effect=lambda user: list(run.templates))
+    run.transcription = _with_speakers()
+    await run.run(run.request)
+    run.templates.pop()
+    await run.close_pause()
+    assert "Удалённое описание" not in str(run.calls[0])

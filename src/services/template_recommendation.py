@@ -9,6 +9,7 @@ from src.exceptions.processing import ProcessingError
 from src.models.processing import ProcessingRequest
 from src.models.template import Template
 from src.services.template_library import STANDARD_NAME, USAGE
+from src.template_policy import fallback_reason
 
 
 @dataclass
@@ -52,17 +53,13 @@ class TemplateChoice:
         score, key = rec.get("confidence"), rec.get("template_id")
         allowed = {t.id for t in self.candidates}
         current = {t.id: t for t in available if t.id in allowed}
-        if not isinstance(score, (float, int)) or isinstance(score, bool) or not 0 <= score <= 1:
-            reason = "invalid_confidence"
+        explanation = rec.get("reason")
+        reason = fallback_reason(
+            score, available=type(key) is int and key in current,
+            reason_valid=isinstance(explanation, str) and bool(explanation.strip()),
+        )
+        if reason == "invalid_confidence":
             score = None
-        elif score < 0.8:
-            reason = "low_confidence"
-        elif type(key) is not int or key not in current:
-            reason = "unavailable"
-        elif not isinstance(rec.get("reason"), str) or not rec["reason"].strip():
-            reason = "invalid_reason"
-        else:
-            reason = ""
         if reason:
             template = next((t for t in available if t.is_default and t.name == STANDARD_NAME), None)
             if template is None:
