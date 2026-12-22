@@ -139,6 +139,7 @@ class Settings(BaseSettings):
     
     # Улучшения качества протоколов
     enable_text_preprocessing: bool = Field(True, description="Включить предобработку текста транскрипции")
+    llm_template_selection: bool = False  # Эксперимент до сравнения на размеченных встречах
     enable_protocol_validation: bool = Field(True, description="Включить валидацию и оценку качества протоколов")
     meeting_type_detection: bool = Field(True, description="Включить автоопределение типа встречи")
     

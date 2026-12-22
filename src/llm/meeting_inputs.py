@@ -29,6 +29,7 @@ class MeetingInputs:
     projects: Optional[str] = None
     speaker_mapping: Optional[Mapping[str, str]] = None
     meeting_type: Optional[str] = None
+    analysis_complete: bool = False
 
     @classmethod
     def from_request(cls, request: Any, *, meeting_type: Optional[str] = None) -> "MeetingInputs":
@@ -59,7 +60,7 @@ class MeetingInputs:
         Одного из двух мало: сопоставление без типа (или тип без сопоставления)
         анализ не отменяет, и тогда его вердикт побеждает переданное.
         """
-        return bool(self.meeting_type and self.speaker_mapping)
+        return self.analysis_complete or bool(self.meeting_type and self.speaker_mapping)
 
     def participants_for_prompt(self) -> str:
         """Список участников для промпта анализа: «- Имя Фамилия (роль)» построчно.

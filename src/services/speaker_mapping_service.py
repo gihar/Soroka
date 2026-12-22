@@ -7,9 +7,11 @@ from typing import Any, Dict, List, Optional, Set
 from loguru import logger
 
 from src.config import settings
+from src.exceptions.processing import LLMError
 from src.llm import ModelStep, protocol_generator
 from src.models.diarization import Diarization, Segment
 from src.models.llm_schemas import SPEAKER_MAPPING_SCHEMA
+from src.services.template_recommendation import TemplateChoice
 
 
 class SpeakerMappingLLMError(Exception):
@@ -35,6 +37,7 @@ class SpeakerMappingService:
         transcription_text: str,
         llm_provider: str = "openai",
         preset: Optional[Dict[str, Any]] = None,
+        choice: Optional[TemplateChoice] = None,
     ) -> tuple[Dict[str, str], str]:
         """
         Автоматическое сопоставление спикеров с участниками и определение типа встречи
@@ -83,7 +86,10 @@ class SpeakerMappingService:
                 mapping_prompt,
                 llm_provider,
                 preset,
+                **({"choice": choice} if choice else {}),
             )
+            if choice:
+                choice.analysis = mapping_result
             
             # Извлекаем meeting_type из результата
             meeting_type = mapping_result.get('meeting_type', 'general')
@@ -99,6 +105,8 @@ class SpeakerMappingService:
             logger.info(f"Сопоставление завершено: {len(validated_mapping)} спикеров, тип: {meeting_type}")
             return validated_mapping, meeting_type
             
+        except LLMError:
+            raise
         except SpeakerMappingLLMError as e:
             logger.error(
                 f"SPEAKER_MAPPING_LLM_FAILED provider={llm_provider}: {e}. "
@@ -521,6 +529,7 @@ class SpeakerMappingService:
         prompt: str,
         llm_provider: str,
         preset: Optional[Dict[str, Any]] = None,
+        choice: Optional[TemplateChoice] = None,
     ) -> Dict[str, Any]:
         """Вызов LLM для получения сопоставления"""
         
@@ -550,13 +559,14 @@ class SpeakerMappingService:
                 logger.warning(f"Сопоставление спикеров не оптимизировано для {llm_provider}")
                 return {}
 
-            result = await protocol_generator.structured_call(
+            call = dict(
                 system_prompt=system_prompt,
                 user_prompt=prompt,
                 schema=SPEAKER_MAPPING_SCHEMA,
                 step=ModelStep.SPEAKER_MAPPING,
                 preset=preset,
             )
+            result = await protocol_generator.structured_call(**(choice.enrich(call) if choice else call))
 
             # Логирование ответа (если включено)
             if settings.llm_debug_log:
@@ -577,6 +587,10 @@ class SpeakerMappingService:
 
             return result
 
+        except LLMError as error:
+            if choice:
+                raise
+            raise SpeakerMappingLLMError(str(error)) from error
         except SpeakerMappingLLMError:
             raise
         except Exception as e:

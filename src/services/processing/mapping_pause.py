@@ -295,10 +295,8 @@ class MappingPause:
 
             tracker = await channel.start_tracker()
 
-            # Шаблон выбран в основном пути ДО паузы — берём его из сессии, не
-            # выбирая заново (выбор шаблона один раз, ADR-0003).
+            # Готовый шаблон или ожидающий анализ выбор едут через одну сессию.
             template = session.template
-            request.template_id = template.id
 
             if tracker:
                 await tracker.start_stage("analysis")

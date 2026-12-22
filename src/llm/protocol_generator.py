@@ -217,6 +217,22 @@ def prompt_version(generation_system_prompt: str, template_variables: Dict[str, 
     return digest[:12]
 
 
+def analysis_call(transcription: str, meeting: MeetingInputs, preset: Optional[dict]) -> dict:
+    return dict(
+        system_prompt=build_analysis_system_prompt(),
+        user_prompt=build_analysis_prompt(
+            transcription=transcription,
+            participants_list=meeting.participants_for_prompt(),
+            meeting_agenda=meeting.agenda,
+            project_list=meeting.projects,
+            meeting_topic=meeting.topic,
+        ),
+        schema=MEETING_ANALYSIS_SCHEMA,
+        step=ModelStep.ANALYSIS,
+        preset=preset,
+    )
+
+
 class ProtocolGenerator:
     """Глубокий модуль генерации протокола (интерфейс — тестовая поверхность)."""
 
@@ -454,27 +470,15 @@ class ProtocolGenerator:
         if meeting.analysis_settled:
             logger.info(
                 f"ЭТАП 1 пропущен: тип встречи ({meeting.meeting_type}) и сопоставление "
-                f"спикеров ({len(meeting.speaker_mapping)} спикеров) уже определены"
+                f"спикеров ({len(meeting.speaker_mapping or {})} спикеров) уже определены"
             )
             meeting_type = meeting.meeting_type
-            speaker_mapping = dict(meeting.speaker_mapping)
+            speaker_mapping = dict(meeting.speaker_mapping or {})
             analysis_result = {}
         else:
             logger.info("Запуск ЭТАПА 1: Анализ встречи и сопоставление спикеров")
 
-            analysis_result = await self._call_openai(
-                system_prompt=build_analysis_system_prompt(),
-                user_prompt=build_analysis_prompt(
-                    transcription=transcription,
-                    participants_list=meeting.participants_for_prompt(),
-                    meeting_agenda=meeting.agenda,
-                    project_list=meeting.projects,
-                    meeting_topic=meeting.topic,
-                ),
-                schema=MEETING_ANALYSIS_SCHEMA,
-                step=ModelStep.ANALYSIS,
-                preset=preset,
-            )
+            analysis_result = await self._call_openai(**analysis_call(transcription, meeting, preset))
 
             meeting_type = analysis_result.get('meeting_type', 'general')
             speaker_mapping = analysis_result.get('speaker_mappings', {})
