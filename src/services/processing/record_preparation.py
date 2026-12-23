@@ -140,7 +140,7 @@ def result_cache_key(request: ProcessingRequest, file_hash: str) -> str:
     key_data = {
         "file_hash": file_hash,
         "user_id": request.user_id,
-        "llm_selection": settings.llm_template_selection and not request.template_id,
+        "llm_selection": "v4" if settings.llm_template_selection and not request.template_id else False,
         "template_id": request.template_id,
         "llm_provider": request.llm_provider,
         "language": request.language,

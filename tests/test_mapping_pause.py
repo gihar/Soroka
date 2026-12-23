@@ -208,10 +208,12 @@ class PauseDriver:
 def _quiet_pipeline(monkeypatch, pss):
     """Конвейер без фоновых мониторов и без процессного кеша."""
     import src.services.processing.record_preparation as preparation
+    from src.database import metrics_repo
     from src.performance.memory_management import memory_optimizer
     from src.performance.metrics import metrics_collector
 
     monkeypatch.setattr(metrics_collector, "is_monitoring", True)
+    monkeypatch.setattr(metrics_repo, "save_processing_metric", AsyncMock(return_value=1))
     monkeypatch.setattr(memory_optimizer, "is_optimizing", True)
     empty_cache = SimpleNamespace(get=AsyncMock(return_value=None), set=AsyncMock())
     monkeypatch.setattr(pss, "performance_cache", empty_cache)

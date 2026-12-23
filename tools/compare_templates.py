@@ -26,6 +26,9 @@ def compare(dataset: dict, threshold: float) -> dict:
             key = case.get("recommended")
             valid = not fallback_reason(
                 case.get("confidence"), available=isinstance(key, str) and key in candidates,
+                is_technical=key == "technical", technical_subject=case.get("technical_subject"),
+                technical_result=case.get("technical_result"),
+                is_od=key == "od", od_confirmed=case.get("od_confirmed"),
                 reason_valid=case.get("reason_valid", True) is True, threshold=threshold,
             )
             predictions = (case["legacy"], FIXED.get(case["meeting_type"], "standard"),

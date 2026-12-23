@@ -88,11 +88,61 @@ async def test_mapping_selects_once_before_confirmation(run):
     (4, True, 1), (900, 0.9, 1), (None, None, 1),
 ])
 async def test_quick_selection(run, key, score, expected):
-    run.recommendation = dict(template_id=key, confidence=score, reason="Итог") if key else None
+    run.recommendation = dict(template_id=key, confidence=score, reason="Итог", od_confirmed=True) if key else None
     await run.run(run.request)
     assert [c["model"] for c in run.calls] == ["analysis", "protocol"]
     assert run.chat.delivered[0].template_used["id"] == expected
     assert run.history.await_args.args[0].template_id == expected
+
+
+@pytest.mark.parametrize("confirmation", [None, False, 1, "true", True])
+async def test_od_requires_explicit_confirmation_after_pause(run, confirmation):
+    run.transcription = _with_speakers()
+    run.request.participants_list = [{"name": "Иван Иванов"}]
+    run.recommendation.update(template_id=4, confidence=1)
+    if confirmation is not None:
+        run.recommendation["od_confirmed"] = confirmation
+    await run.run(run.request)
+    schema = run.calls[0]["response_format"]["json_schema"]["schema"]
+    recommendation = schema["properties"]["template_recommendation"]
+    assert "od_confirmed" in recommendation["required"]
+    assert recommendation["properties"]["od_confirmed"] == {"type": "boolean"}
+    await run.close_pause()
+    expected = 4 if confirmation is True else 1
+    assert run.chat.delivered[0].template_used["id"] == expected
+    assert run.history.await_args.args[0].template_id == expected
+    assert [c["model"] for c in run.calls] == ["mapping", "protocol"]
+
+
+@pytest.mark.parametrize("subject, result, score, expected", [
+    (True, "issue", 0.8, 3), (True, "decision", 1, 3), (True, "task", 0.95, 3),
+    (True, "task", 0.79, 1), (False, "issue", 1, 1), (1, "task", 1, 1),
+    (True, "none", 1, 1), (True, "unknown", 1, 1), (True, [], 1, 1),
+    (None, "task", 1, 1), (True, None, 1, 1),
+])
+async def test_technical_requires_subject_and_result(run, subject, result, score, expected):
+    run.recommendation.update(template_id=3, confidence=score, reason="Разбор причины сбоя")
+    if subject is not None:
+        run.recommendation["technical_subject"] = subject
+    if result is not None:
+        run.recommendation["technical_result"] = result
+    await run.run(run.request)
+    schema = run.calls[0]["response_format"]["json_schema"]["schema"]
+    rec = schema["properties"]["template_recommendation"]
+    assert set(rec["required"]) == set(rec["properties"])
+    assert rec["properties"]["technical_subject"] == {"type": "boolean"}
+    assert set(rec["properties"]["technical_result"]["enum"]) == {"none", "task", "issue", "decision"}
+    assert [c["model"] for c in run.calls] == ["analysis", "protocol"]
+    assert run.chat.delivered[0].template_used["id"] == expected
+    assert run.history.await_args.args[0].template_id == expected
+
+
+@pytest.mark.parametrize("template_id", [3, 4])
+async def test_explicit_template_bypasses_automatic_selection(run, template_id):
+    run.request.template_id = template_id
+    await run.run(run.request)
+    assert run.history.await_args.args[0].template_id == template_id
+    assert "template_recommendation" not in str(run.calls[0]["response_format"])
 
 
 async def test_private_template_deleted_while_on_card(run):

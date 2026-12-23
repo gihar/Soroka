@@ -130,7 +130,7 @@ class World:
     def __init__(self, monkeypatch, tmp_path):
         import src.services.processing.completion as completion
         import src.services.processing.processing_service as pss
-        from src.database import queue_repo
+        from src.database import metrics_repo, queue_repo
         from src.performance.memory_management import memory_optimizer
         from src.performance.metrics import metrics_collector
 
@@ -147,6 +147,7 @@ class World:
         (tmp_path / "temp").mkdir()
         monkeypatch.setattr(metrics_collector, "is_monitoring", True)
         monkeypatch.setattr(memory_optimizer, "is_optimizing", True)
+        monkeypatch.setattr(metrics_repo, "save_processing_metric", AsyncMock(return_value=1))
         monkeypatch.setattr(queue_repo, "update_queue_task_status", AsyncMock())
         monkeypatch.setattr(completion, "performance_cache", _ResultCache())
         self.pss = pss
