@@ -160,6 +160,8 @@ ENABLE_TEXT_PREPROCESSING=true
 
 # Валидация и оценка качества протоколов
 ENABLE_PROTOCOL_VALIDATION=true
+# Рекомендация шаблона в существующем анализе встречи (проверочный режим)
+LLM_TEMPLATE_SELECTION=false
 
 # Автоопределение типа встречи для специализированных промптов
 MEETING_TYPE_DETECTION=true

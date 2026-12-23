@@ -22,6 +22,7 @@ from typing import Any, Optional
 import aiofiles
 from loguru import logger
 
+from src.config import settings
 from src.exceptions.processing import ProcessingError
 from src.models.processing import ProcessingRequest, ProcessingResult
 from src.performance.async_optimization import OptimizedHTTPClient
@@ -138,6 +139,8 @@ def result_cache_key(request: ProcessingRequest, file_hash: str) -> str:
     """
     key_data = {
         "file_hash": file_hash,
+        "user_id": request.user_id,
+        "llm_selection": "v4" if settings.llm_template_selection and not request.template_id else False,
         "template_id": request.template_id,
         "llm_provider": request.llm_provider,
         "language": request.language,
@@ -149,8 +152,6 @@ def result_cache_key(request: ProcessingRequest, file_hash: str) -> str:
         "meeting_agenda": request.meeting_agenda,
         "project_list": request.project_list,
     }
-    # Та же формула, что у performance_cache._generate_key: ключи прежних
-    # записей кеша остаются действительными.
     digest = hashlib.sha256(json.dumps(key_data, sort_keys=True).encode()).hexdigest()
     return f"full_result_v2:{digest[:16]}"
 

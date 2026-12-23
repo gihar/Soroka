@@ -22,6 +22,7 @@ from src.exceptions.processing import ProcessingError
 from src.models.processing import ProcessingRequest, ProcessingResult
 from src.performance.cache_system import performance_cache
 from src.performance.metrics import PerformanceTimer, metrics_collector
+from src.services.template_recommendation import TemplateChoice
 from src.utils.text_processing import (
     humanize_speaker_labels_for_reader,
     normalize_hyphens,
@@ -131,6 +132,8 @@ async def deliver_cached(
     Повторная загрузка того же файла попадает сюда и переотправляется без
     повторной генерации — задокументированный замысел кеша (ADR-0003).
     """
+    if not request.template_id and result.template_used:
+        request.template_id = result.template_used.get("id")
     return await _record_and_deliver(
         result, request=request, deps=deps, delivery=delivery, task_id=task_id,
         progress_tracker=progress_tracker,
@@ -200,9 +203,14 @@ async def _assemble_result(
     опционален (перегенерация метрик не ведёт): при его отсутствии
     ``processing_duration`` = None, а метрические записи пропускаются.
     """
+    options = {}
+    if isinstance(template, TemplateChoice):
+        template, meeting_type = await deps.llm_gen.resolve_choice(template, request, transcription_result)
+        request.template_id = template.id
+        options["analysis_complete"] = True
     llm_result = await deps.llm_gen.optimized_llm_generation(
         transcription_result, template, request, metrics,
-        meeting_type=meeting_type,
+        meeting_type=meeting_type, **options,
     )
     if llm_result is None:
         raise ProcessingError(

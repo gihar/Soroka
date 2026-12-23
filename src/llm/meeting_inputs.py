@@ -29,6 +29,7 @@ class MeetingInputs:
     projects: Optional[str] = None
     speaker_mapping: Optional[Mapping[str, str]] = None
     meeting_type: Optional[str] = None
+    analysis_complete: bool = False
 
     @classmethod
     def from_request(cls, request: Any, *, meeting_type: Optional[str] = None) -> "MeetingInputs":
@@ -56,10 +57,11 @@ class MeetingInputs:
     def analysis_settled(self) -> bool:
         """Итоги ЭТАПА 1 уже известны — и тип встречи, и сопоставление спикеров.
 
-        Одного из двух мало: сопоставление без типа (или тип без сопоставления)
-        анализ не отменяет, и тогда его вердикт побеждает переданное.
+        При отложенном выборе анализ уже выполнен, даже если пользователь
+        пропустил карточку и оставил сопоставление пустым. В обычном пути
+        для пропуска анализа по-прежнему требуются оба значения.
         """
-        return bool(self.meeting_type and self.speaker_mapping)
+        return self.analysis_complete or bool(self.meeting_type and self.speaker_mapping)
 
     def participants_for_prompt(self) -> str:
         """Список участников для промпта анализа: «- Имя Фамилия (роль)» построчно.

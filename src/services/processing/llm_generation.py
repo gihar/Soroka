@@ -5,6 +5,7 @@ Extracted from ProcessingService to isolate LLM interaction logic.
 """
 
 import time
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -150,6 +151,22 @@ class LLMGenerationService:
         # «сделано одной моделью, подписано другой» невозможно по построению.
         self._preset = preset
 
+    async def resolve_choice(self, choice, request, transcription_result):
+        from src.database import app_settings_repo, model_preset_repo
+        from src.llm import MeetingInputs, protocol_generator
+        from src.llm.protocol_generator import analysis_call
+
+        if choice.analysis is None:
+            # После паузы отправляем только доступные на момент запроса описания.
+            choice.candidates = await self._template_service.get_user_templates(request.user_id)
+            preset = self._preset or await resolve_active_preset(app_settings_repo, model_preset_repo)
+            call = analysis_call(transcription_result.best_transcript, MeetingInputs.from_request(request), preset)
+            choice.analysis = await protocol_generator.structured_call(**choice.enrich(call))
+            if request.speaker_mapping is None:
+                request.speaker_mapping = choice.analysis.get("speaker_mappings") or {}
+        available = await self._template_service.get_user_templates(request.user_id)
+        return choice.resolve(request, available), choice.analysis.get("meeting_type") or "general"
+
     async def optimized_llm_generation(
         self,
         transcription_result: Any,
@@ -157,6 +174,7 @@ class LLMGenerationService:
         request: Any,
         processing_metrics,
         meeting_type: str = None,
+        analysis_complete: bool = False,
     ) -> Any:
         """Оптимизированная генерация LLM с кэшированием, двухэтапным подходом и валидацией"""
         # Пресет экземпляра (обкатка при перегенерации) либо активный —
@@ -175,7 +193,7 @@ class LLMGenerationService:
 
             # Подготавливаем данные для LLM
             template_variables = self.get_template_variables_from_template(template)
-            template_name = template_name_of(template)
+            template_name = template_name_of(template) if getattr(template, "is_default", True) else None
 
             # Консолидированная двухэтапная генерация — единственный путь;
             # надёжность (rate-limit → circuit-breaker → retry) внутри модуля
@@ -193,7 +211,8 @@ class LLMGenerationService:
                 transcription=transcription_text,
                 template_variables=template_variables,
                 template_name=template_name,
-                meeting=MeetingInputs.from_request(request, meeting_type=meeting_type),
+                meeting=replace(MeetingInputs.from_request(request, meeting_type=meeting_type),
+                                analysis_complete=analysis_complete),
             )
 
             record_metric(processing_metrics, 'llm_duration', time.time() - start_time)

@@ -15,7 +15,7 @@ from loguru import logger
 
 from src.config import settings
 from src.database import history_repo
-from src.exceptions.processing import ProcessingError
+from src.exceptions.processing import LLMError, ProcessingError
 from src.models.processing import ProcessingRequest
 from src.performance.async_optimization import OptimizedHTTPClient, task_pool, thread_manager
 from src.performance.cache_system import performance_cache
@@ -25,6 +25,7 @@ from src.reliability.middleware import monitoring_middleware
 from src.services.base_processing_service import BaseProcessingService
 from src.services.mapping_session import MappingSession
 from src.services.smart_template_selector import smart_selector
+from src.services.template_recommendation import TemplateChoice
 
 # Новые сервисы для улучшения качества
 from src.services.transcription_preprocessor import get_preprocessor
@@ -285,20 +286,19 @@ class ProcessingService(BaseProcessingService):
             f"diarization={transcription_result.diarization is not None}"
         )
 
-        mapping_result, template = await asyncio.gather(
-            self._run_speaker_mapping(request, transcription_result),
-            self._suggest_template_if_needed(request, transcription_result, progress_tracker),
-        )
-
-        # Фиксируем шаблон СРАЗУ, до возможной паузы на подтверждение —
-        # тогда template_id попадёт в сохранённое состояние и путь
-        # возобновления переиспользует тот же шаблон, а не выберет заново.
-        if not template:
-            raise ProcessingError(
-                "Не удалось выбрать шаблон",
-                request.file_name, "template_selection",
+        if settings.llm_template_selection and not request.template_id:
+            template = TemplateChoice(
+                candidates=[], topic=request.meeting_topic, agenda=request.meeting_agenda,
             )
-        request.template_id = template.id
+            mapping_result = await self._run_speaker_mapping(request, transcription_result, template)
+        else:
+            mapping_result, template = await asyncio.gather(
+                self._run_speaker_mapping(request, transcription_result),
+                self._suggest_template_if_needed(request, transcription_result, progress_tracker),
+            )
+            if not template:
+                raise ProcessingError("Не удалось выбрать шаблон", request.file_name, "template_selection")
+            request.template_id = template.id
 
         # Обработка результатов speaker mapping. Карточка показывается при
         # диаризации с ≥ 1 спикером (ADR-0002) — даже с пустым авто-маппингом
@@ -375,6 +375,7 @@ class ProcessingService(BaseProcessingService):
         self,
         request: ProcessingRequest,
         transcription_result: Any,
+        choice: Optional[TemplateChoice] = None,
     ) -> tuple:
         """Run speaker mapping if conditions are met.
 
@@ -410,6 +411,8 @@ class ProcessingService(BaseProcessingService):
                     f"  ... и еще {len(request.participants_list) - 5} участников"
                 )
 
+            if choice:
+                choice.candidates = await self.template_service.get_user_templates(request.user_id)
             speaker_mapping, meeting_type = (
                 await speaker_mapping_service.map_speakers_to_participants(
                     diarization_data=transcription_result.diarization,
@@ -417,6 +420,7 @@ class ProcessingService(BaseProcessingService):
                     transcription_text=transcription_result.transcription,
                     llm_provider=request.llm_provider,
                     preset=active_preset,
+                    **({"choice": choice} if choice else {}),
                 )
             )
 
@@ -436,6 +440,8 @@ class ProcessingService(BaseProcessingService):
 
             return (speaker_mapping, meeting_type)
 
+        except LLMError:
+            raise
         except Exception as e:
             logger.opt(exception=True).error(f"ОШИБКА ПРИ СОПОСТАВЛЕНИИ СПИКЕРОВ: {e}")
             return ({}, None)
